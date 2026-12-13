@@ -6,8 +6,7 @@
     "note": "Feed without direction_id – directions assigned via terminal stop coordinates/headsigns.",
     "idle": {
       "59": "not-in-feed",
-      "U11": "not-that-day",
-      "U16": "not-in-feed"
+      "U11": "not-that-day"
     }
   },
   "lines": {
