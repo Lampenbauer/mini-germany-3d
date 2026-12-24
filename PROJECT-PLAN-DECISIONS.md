@@ -333,6 +333,20 @@ and the handful of rules that reach markup this app does not own — Cesium's
 credit bar, the panels-opaque switch for the offline tests. A repeated class
 string belongs in a `const` in the same file, not in a stylesheet.
 
+**`shadcn` is not a dependency.** The components under
+[src/components/ui/](src/components/ui/) are shadcn's by descent, and the
+package of that name is its command line tool: some 280 packages, an MCP
+server and an HTTP stack among them, of which the app read one stylesheet
+and from it one utility. On 24 December 2026 it accounted for 71 of the
+105 open Dependabot alerts, two of the three critical ones included.
+`scroll-fade-y` stands in [src/index.css](src/index.css) since, taken over
+unchanged; another shadcn utility or component is copied in the same way
+(`npx shadcn` runs without being installed), and the import does not come
+back. npm 10.9 crashed on the vitest update that went with it
+(`Cannot read properties of null (reading 'edgesOut')`, `npm audit fix`
+too); `npx npm@11 install …` did it, and `npm ci` with npm 10 reads the
+lockfile it wrote.
+
 **Tailwind v4 reads the source as text.** A class name assembled at runtime
 (`` `${VARIANT}px-8` ``) is a class no rule is ever generated for, and it fails
 silently — the element simply has no padding. Write every candidate out in

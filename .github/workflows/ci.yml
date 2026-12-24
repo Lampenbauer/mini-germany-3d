@@ -120,9 +120,9 @@ jobs:
           node-version: 22
           cache: npm
 
-      # `npm ci` is the same unpack on every run – 553 packages out of an
-      # already warm download cache, 23 000 files of which Cesium alone is
-      # a seventh. It is disk, not network, and the hosted runners vary
+      # `npm ci` is the same unpack on every run – some 290 packages out of
+      # an already warm download cache, 21 000 files of which Cesium alone
+      # is a sixth. It is disk, not network, and the hosted runners vary
       # wildly at it: the identical lockfile has taken 50 seconds on one
       # run and 7 minutes on the next. Caching the unpacked tree keys that
       # work to the lockfile, so it happens once per dependency change
