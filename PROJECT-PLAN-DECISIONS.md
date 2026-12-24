@@ -389,7 +389,7 @@ covers the screen and *no city session runs behind it*: the viewer is
 built, but no 3D tiles are asked for (`holdTiles`, `releaseTiles` in
 CesiumMap) – until 24 December 2026 they loaded behind the door, for the
 default city, and a visitor who never picked one cost one of the day's
-30 sessions. The session effect in `App.tsx` waits for the pick, moves
+sessions. The session effect in `App.tsx` waits for the pick, moves
 the map there and then lets the tiles load (measured in Kiel and Berlin:
 the first ground 1.2–1.5 s after the pick, the door gone after 2); the
 URL writer stays silent (a path written there would name a city nobody
@@ -1039,10 +1039,11 @@ per token or visitor, so the token is the repository secret
 the restore job like the Windy key, and
 [tiles.php](server/api/tiles.php) asks ion for the tileset's address once
 per page load – on a plain visit once a city is picked, not behind the
-welcome screen: 30 sessions a UTC day for everyone (31 days stay under
-the plan), 10 per address, an IPv6 /64 counting as one, addresses kept
-as hashes under a salt that goes with the day. No place to count, no
-session. What was measured for it, on 24 December 2026: one ion call and
+welcome screen: 45 sessions a UTC day for everyone and 12 per address
+(30 and 10 for the first day, which kept a month under the plan; 45 used
+up every day pass its 1000 on the 23rd – a settled decision, watch ion's
+usage page), an IPv6 /64 counting as one, addresses kept as hashes
+under a salt that goes with the day. No place to count, no session. What was measured for it, on 24 December 2026: one ion call and
 24 fetches of Google's root moved ion's usage by the ion call alone, so
 ion counts calls of its endpoint – which is why the limit sits there, and
 why the Google key in the answer, the same for every token and good from

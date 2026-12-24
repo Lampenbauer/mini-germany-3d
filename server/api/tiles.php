@@ -46,10 +46,13 @@ declare(strict_types=1);
 const MG3D_TILES_ENDPOINT = 'https://api.cesium.com/v1/assets/2275207/endpoint';
 /** The token is locked to this site in the ion account; ion checks the header. */
 const MG3D_TILES_REFERER = 'https://minigermany3d.com/';
-/** Sessions a UTC day for everyone together: 31 days stay under the plan's 1000 a month. */
-const MG3D_TILES_PER_DAY = 30;
+/**
+ * Sessions a UTC day for everyone together. Not a month's guarantee: used
+ * up every day, 45 pass the plan's 1000 a month on the 23rd (32 would not).
+ */
+const MG3D_TILES_PER_DAY = 45;
 /** Sessions a UTC day for one address (an IPv6 /64 counts as one). */
-const MG3D_TILES_PER_IP = 10;
+const MG3D_TILES_PER_IP = 12;
 
 function mg3d_tiles_token(): string
 {

@@ -274,7 +274,7 @@ cached under `scripts/.cache/gtfs.zip`.
 | **ADS-B** (adsb.fi open data) | `/api/aircraft?city=…` | Polled every five seconds per city; a keeper polls one circle over all cities every ten seconds from a cron and records five days. Playback 12 s behind, dead-reckoned 20 s ahead; landings come down onto the clamped runway |
 | **Weather** (Open-Meteo) | direct | Rain, cloud cover, temperature, wind and visibility on a quarter-hour grid, the last five days included, so the sky follows the simulated clock |
 | **Webcams** (Windy) | `/api/webcams?city=…` | Pictures polled every ten minutes through a proxy that keeps the key |
-| **3D tiles** (Google, via Cesium ion) | `POST /api/tiles` | Hands out one session per page load from the token it keeps: 30 a day in total, 10 per visitor. Past that the flat map takes over |
+| **3D tiles** (Google, via Cesium ion) | `POST /api/tiles` | Hands out one session per page load from the token it keeps: 45 a day in total, 12 per visitor. Past that the flat map takes over |
 
 Each endpoint has a Vite middleware for development and a PHP twin in
 `server/api/` for shared hosting; parity scripts (`scripts/test-*.mjs`) hold

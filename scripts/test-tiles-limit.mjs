@@ -17,8 +17,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const script = join(dirname(fileURLToPath(import.meta.url)), '../server/api/tiles.php')
-const PER_DAY = 30
-const PER_IP = 10
+const PER_DAY = 45
+const PER_IP = 12
 const NOON = Math.floor(Date.now() / 86_400_000) * 86_400 + 43_200
 const dirs = []
 
