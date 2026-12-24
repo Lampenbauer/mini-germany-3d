@@ -9,7 +9,7 @@
  * a preview picture. The free tier serves 400 × 224 previews.
  */
 
-import { boundingBoxCenter, containsLonLat, type BoundingBox } from './city'
+import { boundingBoxCenter, containsLonLat, type BoundingBox } from './city.ts'
 
 /** One camera as the map draws it. */
 export interface Webcam {

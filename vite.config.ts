@@ -15,11 +15,11 @@ import {
   type DevEnvironment,
   type Plugin,
 } from 'vite'
-import { extractGtfsDelays } from './src/lib/rt-extract'
-import { aisStateVessels, type AisState } from './src/lib/ais-extract'
-import { AisArchiveWriter } from './src/lib/ais-archive'
-import { archiveHourIsOpen, isArchiveHourKey } from './src/lib/archive-hours'
-import { archiveFilePath, archiveFileStore } from './src/lib/archive-fs'
+import { extractGtfsDelays } from './src/lib/rt-extract.ts'
+import { aisStateVessels, type AisState } from './src/lib/ais-extract.ts'
+import { AisArchiveWriter } from './src/lib/ais-archive.ts'
+import { archiveHourIsOpen, isArchiveHourKey } from './src/lib/archive-hours.ts'
+import { archiveFilePath, archiveFileStore } from './src/lib/archive-fs.ts'
 import {
   adsbQuery,
   aircraftStateList,
@@ -28,16 +28,16 @@ import {
   type AdsbQuery,
   type AdsbRawResponse,
   type AircraftState,
-} from './src/lib/aircraft-extract'
+} from './src/lib/aircraft-extract.ts'
 import {
   AIRCRAFT_KEEPER_INTERVAL_MS,
   AircraftArchiveWriter,
   adsbCoverQuery,
   coverWithinLimit,
-} from './src/lib/aircraft-archive'
-import { containsLonLat } from './src/lib/city'
-import { extractWebcams, windyNearby } from './src/lib/webcams-extract'
-import { CITIES, DEFAULT_CITY_SLUG, cityBySlug } from './src/cities/definitions'
+} from './src/lib/aircraft-archive.ts'
+import { containsLonLat } from './src/lib/city.ts'
+import { extractWebcams, windyNearby } from './src/lib/webcams-extract.ts'
+import { CITIES, DEFAULT_CITY_SLUG, cityBySlug } from './src/cities/definitions.ts'
 
 const UPSTREAM_RT_URL = 'https://realtime.gtfs.de/realtime-free.pb'
 const RT_CACHE_TTL_MS = 60_000
