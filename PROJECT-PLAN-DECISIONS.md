@@ -195,6 +195,12 @@ to an existing file goes there rather than into a new one, and an assertion
 per data point (`network.test.ts` once ran four `expect`s on 331 000 path
 points, 15 s) is counted instead.
 
+The time limit of a test is 15 s (`testTimeout`), not Vitest's 5: the App
+tests that render twice take half a second locally and took 2.4 to 3.8 s
+on the runner from one run to the next, on the same code, and 5.4 s on
+24 December 2026 – a red push that was never deployed, and at night a
+failure no city can be held back for.
+
 **Playwright specs are written and run as cheaply as they can be.** The
 e2e suite is the long pole of CI: one worker, software-rendered WebGL
 (SwiftShader) on GitHub's runner – measured on the 2-vCPU one of the
@@ -1472,10 +1478,10 @@ Both live in `city.json` and are pinned by [tests/mode-mapping.test.ts](tests/mo
 | **Hamburg** | Rebuilt from scratch via `add-city 62782` — **do not restore files from git history before 3e57f1c**. Terrain patch above. Open: the "St. Pauli" AIS twin (the only AIS "ST. PAULI" is a 19×6 m launch, not the 30 m ferry) |
 | **Berlin** | Buses limited to `^(M[0-9]+\|100\|200\|300)$` for load — some 700 vehicles at 08:30, twice Rostock; measure the 08:30 snapshot in [tests/berlin.test.ts](tests/berlin.test.ts) before adding more. `waterLevelNhn: null` because the Berlin DGM carries the lakes. The ferries F21 and F23 sail Tuesday to Sunday, the F24 at weekends – idle, correctly, on a Monday's service day, the F24 on every weekday's |
 | **Cologne** | KVB 181 is not on the map: its OSM relation came back as a four-stop stub (53 ways with gaps) that placed 18 of 216 GTFS trips – check the relation before expecting it. The 192 (Hürth – Meschenich) is a stub at the limits and skipped by the importer (see "Stubs at the limits"). Line 197 has no GTFS departures. The night rings 123, 156, 165, 166 and 167 run Friday to Sunday only and are idle, correctly, on a service day from Monday to Thursday |
-| **Munich** | U8 is Saturday-only in reality and correctly idle on weekdays. Bus limited to MetroBus/ExpressBus; the 80 StadtBus lines would double the fleet |
+| **Munich** | U8 is Saturday-only in reality and correctly idle on weekdays. Bus limited to MetroBus/ExpressBus; the 80 StadtBus lines would double the fleet. The timetable change of 13 December 2026 ended the CityRing (58, 68) and the X30; the test still pinned them, and the city was held back until 24 December (issue 22). The 64 that replaced the X30 runs in the feed but had no OSM relation yet – the ref regex takes it in once it has one |
 | **Bremen** | RS3/RS4 are 2-stop stubs (both leave the city one stop after the station). Lines 66 and N94 have no GTFS trips |
 | **Lübeck / Schwerin** | Priwall and Pfaffenteich ferries have no GTFS and are left off |
-| **Frankfurt** | X express lines are regional (X95 has 450 m inside the city) and excluded; tram 11 has no operator tag, so trams come by network RMV |
+| **Frankfurt** | X express lines are regional (X95 has 450 m inside the city) and excluded; tram 11 has no operator tag, so trams come by network RMV. The U5 ends at Konstablerwache since 13 December 2026, while the turning track at the Hauptbahnhof is rebuilt for its extension: 464 m of tunnel are left, which the test's floor allows the U5 alone |
 
 **The airfield lighting comes from OSM one light at a time, and it is
 all steady.** `data:airfield-lights`

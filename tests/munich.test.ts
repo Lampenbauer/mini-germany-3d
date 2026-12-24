@@ -30,16 +30,19 @@ const schedule = munichScheduleJson as ScheduleJson
 describe('the Munich dataset', () => {
   it('has the U-Bahn, the S-Bahn, the trams and the MetroBus and ExpressBus lines', () => {
     const ids = new Set(network.lines.map((l) => l.id))
-    for (const id of ['U1', 'U3', 'U6', 'U8', 'S1', 'S8', 'S20', '12', '19', '27', 'N27', '53', '58', 'X30']) {
+    for (const id of ['U1', 'U3', 'U6', 'U8', 'S1', 'S8', 'S20', '12', '19', '27', 'N27', '53', 'X36']) {
       expect(ids, id).toContain(id)
     }
     const byMode = (mode: string) => network.lines.filter((l) => l.mode === mode)
     expect(byMode('subway')).toHaveLength(8)
     expect(byMode('train').length).toBeGreaterThanOrEqual(8)
     expect(byMode('tram').length).toBeGreaterThanOrEqual(14)
-    expect(byMode('bus').length).toBeGreaterThanOrEqual(15)
+    // 13 since the timetable change of 13 December 2026, which took the
+    // CityRing (58, 68) and the X30 out of service; the 64 that replaced
+    // the X30 comes in once OSM has a relation of it
+    expect(byMode('bus').length).toBeGreaterThanOrEqual(12)
     expect(byMode('ferry')).toHaveLength(0)
-    // MetroBus (50–68) and ExpressBus (X30…) only – no StadtBus, no night bus
+    // MetroBus (50–64) and ExpressBus (X36) only – no StadtBus, no night bus
     for (const line of byMode('bus')) expect(line.id, line.id).toMatch(/^([5-6][0-9]|X[0-9]+)$/)
     // Day and night trams, but no E-lines (works replacement services)
     for (const line of byMode('tram')) expect(line.id, line.id).toMatch(/^N?[0-9]+$/)
@@ -105,7 +108,7 @@ describe('the Munich dataset', () => {
       unexplainedIdleAllowed(network),
     )
     expect(
-      pinnedLinesMissing(['U1', 'U6', 'S1', 'S8', '19', '53', 'X30', 'N19'], withDepartures, schedule),
+      pinnedLinesMissing(['U1', 'U6', 'S1', 'S8', '19', '53', 'X36', 'N19'], withDepartures, schedule),
     ).toEqual([])
     const sim = new Simulation(network, new SimClock(), schedule, {
       cruiseSpeedByMode: config.simulation.cruiseSpeedByMode,

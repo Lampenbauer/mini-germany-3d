@@ -783,6 +783,11 @@ export default defineConfig({
     // runs a worker per core: four on the public repository's runner.
     // Locally the default (all cores but one) stands.
     maxWorkers: process.env.CI ? availableParallelism() : undefined,
+    // Vitest's 5 s are too close for the runner: the App tests that render
+    // twice take half a second locally and took 2.4 to 3.8 s in CI from one
+    // run to the next, on the same code – and 5.4 s on 24 December 2026,
+    // which kept a push from being deployed.
+    testTimeout: 15_000,
     globals: true,
     setupFiles: ['tests/setup.ts'],
     include: ['tests/**/*.test.{ts,tsx}'],

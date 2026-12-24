@@ -58,7 +58,10 @@ describe('the Frankfurt dataset', () => {
   it('runs the U-Bahn under the centre and the trams on top of it', () => {
     for (const line of network.lines.filter((l) => l.mode === 'subway')) {
       const tunnelMeters = line.directions[0].tunnels.reduce((sum, [start, end]) => sum + (end - start), 0)
-      expect(tunnelMeters, `${line.id} tunnel length`).toBeGreaterThan(1000)
+      // The U5 ends at Konstablerwache since 13 December 2026, while the
+      // turning track at the Hauptbahnhof is rebuilt for its extension:
+      // 464 m of tunnel are left of 2.8 km
+      expect(tunnelMeters, `${line.id} tunnel length`).toBeGreaterThan(line.id === 'U5' ? 300 : 1000)
     }
     for (const line of network.lines.filter((l) => l.mode === 'tram')) {
       const tunnelMeters = line.directions[0].tunnels.reduce((sum, [start, end]) => sum + (end - start), 0)
