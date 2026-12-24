@@ -386,10 +386,15 @@ anything to that row – the failure is a truncated date, which no test catches.
 **The welcome screen is a door, not a dialog over the map.** On a plain
 visit ([src/lib/welcome.ts](src/lib/welcome.ts) decides) the city chooser
 covers the screen and *no city session runs behind it*: the viewer is
-built and the world loads, but the session effect in `App.tsx` waits for
-the pick, the URL writer stays silent (a path written there would name a
-city nobody picked and walk past the door on the next reload) and the
-shortcuts are inert. The pick is a `'jump'`, never a flight – there is
+built, but no 3D tiles are asked for (`holdTiles`, `releaseTiles` in
+CesiumMap) – until 24 December 2026 they loaded behind the door, for the
+default city, and a visitor who never picked one cost one of the day's
+30 sessions. The session effect in `App.tsx` waits for the pick, moves
+the map there and then lets the tiles load (measured in Kiel and Berlin:
+the first ground 1.2–1.5 s after the pick, the door gone after 2); the
+URL writer stays silent (a path written there would name a city nobody
+picked and walk past the door on the next reload) and the shortcuts are
+inert. The pick is a `'jump'`, never a flight – there is
 nothing on the map to fly from – and it starts the session *while the
 screen still stands*: the screen has an `open`, a `loading` and a `closed`
 phase (`WelcomePhase`), the session waits only for `open` to end, and the
@@ -1033,7 +1038,8 @@ per token or visitor, so the token is the repository secret
 `CESIUM_ION_TOKEN` now, written to `api/ion-token.txt` by the deploy and
 the restore job like the Windy key, and
 [tiles.php](server/api/tiles.php) asks ion for the tileset's address once
-per page load: 30 sessions a UTC day for everyone (31 days stay under
+per page load – on a plain visit once a city is picked, not behind the
+welcome screen: 30 sessions a UTC day for everyone (31 days stay under
 the plan), 10 per address, an IPv6 /64 counting as one, addresses kept
 as hashes under a salt that goes with the day. No place to count, no
 session. What was measured for it, on 24 December 2026: one ion call and

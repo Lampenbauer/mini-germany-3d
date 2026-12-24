@@ -1132,9 +1132,10 @@ export default function App() {
   }, [])
   /**
    * The welcome screen, the front door on a plain visit (see
-   * lib/welcome.ts for when). While it is open the map is built and the
-   * world loads behind it, but no city session runs – no data, no
-   * vehicles, no stops, no pollers (the session effect waits for it) –
+   * lib/welcome.ts for when). While it is open the map is built, but no
+   * 3D tiles load behind it (CesiumMapOptions.holdTiles) and no city
+   * session runs – no data, no vehicles, no stops, no pollers (the
+   * session effect waits for it, and lets the tiles go) –
    * and no URL is written, or a reload would carry a city and walk past
    * the door. The pick starts the session at once and keeps the screen
    * up a little longer (WELCOME_LINGER_MS, see the effect below), so
@@ -1713,6 +1714,8 @@ export default function App() {
       tiltShift: photoRef.current.tiltShift.enabled,
       clouds: showCloudsRef.current,
       basemap: flatBasemapRef.current ? 'flat' : '3d',
+      // Released by the city session, once a city is picked
+      holdTiles: welcomePhaseRef.current === 'open',
       fixedGroundHeight: urlOpts.groundHeight,
       maximumScreenSpaceError: urlOpts.maximumScreenSpaceError,
       maxRainDrops: urlOpts.maxRainDrops,
@@ -2683,8 +2686,8 @@ export default function App() {
     const map = mapRef.current
     const clock = clockRef.current
     if (!map || !clock) return
-    // Behind the welcome screen the map stays bare: the world loads, the
-    // city waits for the pick. Nothing was started, so there is nothing
+    // Behind the welcome screen the map stays bare: the viewer is up, the
+    // tiles and the city wait for the pick. Nothing was started, so there is nothing
     // to clean up until then. The pick starts the session while the
     // screen still stands (its 'loading' phase), which is the point of
     // that phase – see the linger effect above.
@@ -2747,6 +2750,8 @@ export default function App() {
       const view = parseCameraHash(bootHash)
       if (view) map.setView(view)
     }
+    // Held behind the welcome screen; from here they load for this view
+    map.releaseTiles()
     document.title = t('city.title', { name: localizeCityName(sessionCity.slug, sessionCity.name) })
     rememberCity(sessionCity.slug)
     // The URL names the city at once, whichever form it is in – unless it

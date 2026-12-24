@@ -140,6 +140,12 @@ export interface CesiumMapOptions {
    */
   basemap?: Basemap
   /**
+   * Asks for no tiles until releaseTiles() – behind the welcome screen,
+   * where nobody sees them and each visit would cost one of the day's
+   * sessions (see lib/tiles-session.ts).
+   */
+  holdTiles?: boolean
+  /**
    * Tile LOD budget override in drawing-buffer pixels (?sse=…): replaces
    * the default budget including its pixel-ratio scaling. Lower = finer
    * tiles everywhere at a steep data/memory cost (~4× per halving).
@@ -902,6 +908,8 @@ export class CesiumMap {
   private handler: ScreenSpaceEventHandler
   private destroyed = false
   private googleTileset: Cesium3DTileset | null = null
+  /** No tiles are asked for yet (see CesiumMapOptions.holdTiles). */
+  private tilesHeld = false
   /**
    * A fresh copy of the tileset warming up out of sight, the frames it
    * has been given so far, and the moment it may take over regardless
@@ -1498,7 +1506,8 @@ export class CesiumMap {
       opts.onTilesetStatus?.('flat')
     } else {
       opts.onTilesetStatus?.('loading')
-      void this.loadGoogleTiles()
+      this.tilesHeld = opts.holdTiles === true
+      if (!this.tilesHeld) void this.loadGoogleTiles()
     }
 
     this.setCameraHome(false)
@@ -1716,6 +1725,17 @@ export class CesiumMap {
     })
     tileset.customShader = this.tileShader
     return tileset
+  }
+
+  /**
+   * Starts the tiles a map built with `holdTiles` has waited with. Called
+   * once the map is on the city picked, so the first tileset is already
+   * that city's; nothing to do on any other map, or a second time.
+   */
+  releaseTiles(): void {
+    if (!this.tilesHeld || this.destroyed) return
+    this.tilesHeld = false
+    if (this.basemap !== 'flat') void this.loadGoogleTiles()
   }
 
   private async loadGoogleTiles(): Promise<void> {
@@ -2129,7 +2149,7 @@ export class CesiumMap {
       this.applyFlatGlobe(false)
       if (!this.opts.offline) {
         this.opts.onTilesetStatus?.('loading')
-        void this.loadGoogleTiles()
+        if (!this.tilesHeld) void this.loadGoogleTiles()
       }
     }
     this.relayoutGround()

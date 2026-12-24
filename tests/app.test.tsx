@@ -24,6 +24,8 @@ const mockMoves = vi.hoisted(() => ({
   basemaps: [] as string[],
   /** How the map tells the app what became of its tiles. */
   tilesetStatus: undefined as ((status: string) => void) | undefined,
+  /** The city the map was on when its tiles began to load; null while they are held. */
+  tilesFor: null as string | null,
 }))
 
 // Cesium needs WebGL – in jsdom the map is replaced by a mock.
@@ -36,6 +38,7 @@ vi.mock('@/map/CesiumMap', () => {
         city: unknown
         renderProfile?: unknown
         basemap?: string
+        holdTiles?: boolean
         onTilesetStatus?: (s: string) => void
       },
     ) {
@@ -43,7 +46,12 @@ vi.mock('@/map/CesiumMap', () => {
       mockMoves.renderProfile = opts.renderProfile
       mockMoves.basemaps = [opts.basemap ?? '3d']
       mockMoves.tilesetStatus = opts.onTilesetStatus
+      mockMoves.tilesFor = null
+      if (!opts.holdTiles) this.releaseTiles()
       opts.onTilesetStatus?.('offline')
+    }
+    releaseTiles() {
+      mockMoves.tilesFor ??= (this.city as { slug: string }).slug
     }
     setBasemap(kind: string) {
       mockMoves.basemaps.push(kind)
@@ -461,6 +469,8 @@ describe('App (UI shell)', () => {
     expect(window.__mg3d!.welcomeOpen()).toBe(true)
     expect(window.__mg3d!.ready).toBe(false)
     expect(window.__mg3d!.vehicleCount()).toBe(0)
+    // … and no 3D tiles, each visit's being one of the day's few sessions
+    expect(mockMoves.tilesFor).toBeNull()
     expect(screen.getByTestId('ui-overlay').className).toContain('hidden')
     expect(window.location.hash).toBe('')
     expect(window.location.pathname).toBe('/')
@@ -478,6 +488,8 @@ describe('App (UI shell)', () => {
     expect(window.__mg3d!.welcomeOpen()).toBe(true)
     expect(mockMoves.transitions).toEqual(['jump'])
     expect(window.__mg3d!.city()).toBe('kiel')
+    // The tiles load for the city picked, not for the one the map was built on
+    expect(mockMoves.tilesFor).toBe('kiel')
     await vi.waitFor(() => expect(window.__mg3d!.ready).toBe(true))
     expect(screen.getByTestId('welcome-screen')).toBeInTheDocument()
     // Two seconds after the pick, and not before, the screen goes
