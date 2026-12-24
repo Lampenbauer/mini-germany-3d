@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
@@ -22,6 +22,8 @@ const mockMoves = vi.hoisted(() => ({
   renderProfile: undefined as unknown,
   /** The ground the map was built on, and every switch since (see setBasemap). */
   basemaps: [] as string[],
+  /** How the map tells the app what became of its tiles. */
+  tilesetStatus: undefined as ((status: string) => void) | undefined,
 }))
 
 // Cesium needs WebGL – in jsdom the map is replaced by a mock.
@@ -40,6 +42,7 @@ vi.mock('@/map/CesiumMap', () => {
       this.city = opts.city
       mockMoves.renderProfile = opts.renderProfile
       mockMoves.basemaps = [opts.basemap ?? '3d']
+      mockMoves.tilesetStatus = opts.onTilesetStatus
       opts.onTilesetStatus?.('offline')
     }
     setBasemap(kind: string) {
@@ -584,6 +587,28 @@ describe('App (UI shell)', () => {
     window.location.hash = window.location.hash + '&basemap=flat'
     await waitFor(() => expect(mockMoves.basemaps).toEqual(['flat', '3d', 'flat']))
     expect(window.__mg3d!.basemap()).toBe('flat')
+  })
+
+  it('falls back to the flat map when the 3D sessions are used up, and keeps that out of the link', async () => {
+    window.history.replaceState(null, '', '/kiel/?welcome=0&offline=1')
+    render(<App />)
+    await waitFor(() => expect(window.__mg3d!.ready).toBe(true))
+    act(() => mockMoves.tilesetStatus!('limit'))
+    expect(mockMoves.basemaps).toEqual(['3d', 'flat'])
+    expect(await screen.findByText('No 3D city left for today')).toBeInTheDocument()
+    // Written with the rest of the state, the fallback is not in it
+    fireEvent.click(screen.getByRole('button', { name: 'Pause simulation' }))
+    await waitFor(() => expect(window.location.hash).toContain('paused=1'))
+    expect(window.location.hash).not.toContain('basemap=')
+    // … and a hash edited meanwhile does not take it for a wish for the tiles
+    window.location.hash = window.location.hash.replace('paused=1', 'paused=0')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Pause simulation' })).toBeInTheDocument())
+    expect(mockMoves.basemaps).toEqual(['3d', 'flat'])
+    // The globe asks for the tiles again; the flat map chosen by hand is in the link
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to the 3D city' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to the flat street map' }))
+    expect(mockMoves.basemaps).toEqual(['3d', 'flat', '3d', 'flat'])
+    await waitFor(() => expect(window.location.hash).toContain('basemap=flat'))
   })
 
   it('shows the static page again and says why when the app cannot start', () => {

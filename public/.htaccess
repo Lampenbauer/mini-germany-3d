@@ -12,6 +12,7 @@
   RewriteRule ^api/realtime$ api/realtime.php [L]
   RewriteRule ^api/webcams$ api/webcams.php [L]
   RewriteRule ^api/aircraft$ api/aircraft.php [L]
+  RewriteRule ^api/tiles$ api/tiles.php [L]
 </IfModule>
 
 # Caching: Vite-hashed assets may be cached "forever",
@@ -46,8 +47,9 @@ AddType model/gltf-binary .glb
 # The keys the deploy writes next to the scripts in api/ (see ci.yml) are
 # for the scripts alone: webcams-key.txt from the WINDY_KEY repository
 # secret for api/webcams.php, cron-key.txt from CRON_KEY for the keeper
-# crons of api/ais.php and api/aircraft.php.
-<FilesMatch "^(webcams|cron)-key\.txt$">
+# crons of api/ais.php and api/aircraft.php, ion-token.txt from
+# CESIUM_ION_TOKEN for api/tiles.php.
+<FilesMatch "^((webcams|cron)-key|ion-token)\.txt$">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>

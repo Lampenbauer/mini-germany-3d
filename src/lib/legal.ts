@@ -7,9 +7,10 @@
  * both languages, as plain sections rather than as JSX or HTML.
  *
  * What the privacy notice says has to stay true to what the app does:
- * which hosts the browser talks to itself (Google's tiles through Cesium
- * ion, Mapbox's for the flat map, Open-Meteo, Windy's pictures), which it reaches only through this
- * site's own API (aisstream, adsb.fi, gtfs.de), what it keeps in
+ * which hosts the browser talks to itself (Google's tiles, Cesium's credit
+ * logos, Mapbox's tiles for the flat map, Open-Meteo, Windy's pictures),
+ * which it reaches only through this site's own API (Cesium ion, aisstream,
+ * adsb.fi, gtfs.de), what that API keeps (api/tiles.php's count), what is in
  * localStorage, and that there are no cookies and no tracking. A new
  * third-party request from the browser, a cookie or an analytics script
  * is a change to this file as much as to the code.
@@ -102,7 +103,7 @@ const PRIVACY: Record<Lang, LegalText> = {
       {
         heading: 'Kurz gesagt',
         paragraphs: [
-          'Diese Seite setzt keine Cookies, hat kein Tracking, keine Analyse-Skripte, keine Werbung und kein Konto. Was sie verarbeitet, ergibt sich aus dem, was eine Karte im Browser braucht: Der Server, der sie ausliefert, sieht deine IP-Adresse und behält sie nur gekürzt – und die Dienste, von denen die Karte ihre Stadtmodelle, das Wetter und die Webcam-Bilder holt, sehen sie ebenfalls. Alles Weitere steht unten.',
+          'Diese Seite setzt keine Cookies, hat kein Tracking, keine Analyse-Skripte, keine Werbung und kein Konto. Was sie verarbeitet, ergibt sich aus dem, was eine Karte im Browser braucht: Der Server, der sie ausliefert, sieht deine IP-Adresse und behält sie nur gekürzt oder, einen Tag lang, als Prüfsumme – und die Dienste, von denen die Karte ihre Stadtmodelle, das Wetter und die Webcam-Bilder holt, sehen sie ebenfalls. Alles Weitere steht unten.',
         ],
       },
       {
@@ -116,14 +117,15 @@ const PRIVACY: Record<Lang, LegalText> = {
       {
         heading: 'Stadtmodelle von Google und Cesium',
         paragraphs: [
-          'Das 3D-Stadtmodell sind Googles Photorealistic 3D Tiles. Dein Browser lädt sie unmittelbar von Google (Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irland, und Google LLC, USA); dabei erhält Google deine IP-Adresse und die Adressen der angefragten Kacheln – also welchen Ausschnitt der Stadt du gerade ansiehst. Vermittelt werden die Kacheln über Cesium ion (Bentley Systems, Inc., 685 Stockton Drive, Exton, PA 19341, USA), das Werkzeug, mit dem die Karte gezeichnet wird; auch Cesium sieht dabei deine IP-Adresse.',
+          'Das 3D-Stadtmodell sind Googles Photorealistic 3D Tiles. Dein Browser lädt sie unmittelbar von Google (Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irland, und Google LLC, USA); dabei erhält Google deine IP-Adresse und die Adressen der angefragten Kacheln – also welchen Ausschnitt der Stadt du gerade ansiehst. Vermittelt werden die Kacheln über Cesium ion (Bentley Systems, Inc., 685 Stockton Drive, Exton, PA 19341, USA), das Werkzeug, mit dem die Karte gezeichnet wird: Den Zugang holt der Server dieser Seite dort ab, ohne deine IP-Adresse weiterzugeben; die Logos der Quellenangabe lädt dein Browser selbst von Cesium, und dabei sieht auch Cesium deine IP-Adresse.',
+          'Die Zahl der 3D-Ansichten ist begrenzt, insgesamt und je Anschluss. Um sie zu zählen, speichert der Server eine Prüfsumme deiner IP-Adresse, gebildet mit einem täglich neuen Zufallswert, und wie oft sie an diesem Tag eine 3D-Ansicht abgerufen hat – nicht die Adresse selbst. Beides wird mit dem ersten Abruf an einem neuen Tag gelöscht. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO, das berechtigte Interesse, dass nicht ein Einzelner das Kontingent aller aufbraucht.',
           'Ohne diese Daten gibt es keine Karte – sie sind der Dienst selbst, nicht eine Zutat zu ihm. Rechtsgrundlage ist deshalb Art. 6 Abs. 1 lit. f DSGVO, das berechtigte Interesse, die Karte zu zeigen, um die du diese Seite aufgerufen hast. Beide Anbieter übertragen Daten in die USA; Google LLC ist unter dem EU-US Data Privacy Framework zertifiziert (Art. 45 DSGVO), im Übrigen sichern Standardvertragsklauseln (Art. 46 DSGVO) die Übermittlung ab. Mehr dazu unter policies.google.com/privacy und cesium.com/legal/privacy-policy.',
         ],
       },
       {
         heading: 'Flache Karte (Mapbox)',
         paragraphs: [
-          'Auf Wunsch zeichnet die Karte statt der 3D-Stadt eine flache Straßenkarte (Ebenen → „Flache Karte“). Deren Kacheln lädt dein Browser unmittelbar von Mapbox (Mapbox, Inc., 740 15th Street NW, 5th Floor, Washington, DC 20005, USA); Mapbox erhält dabei deine IP-Adresse und die Adressen der angefragten Kacheln, also den Kartenausschnitt. Solange der Schalter aus ist – und das ist er, wenn du die Seite aufrufst –, geht keine Anfrage an Mapbox. Mapbox überträgt Daten in die USA; die Übermittlung sichern Standardvertragsklauseln (Art. 46 DSGVO) ab. Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO, das berechtigte Interesse, die Karte zu zeigen, die du eingeschaltet hast. Mehr unter mapbox.com/legal/privacy.',
+          'Auf Wunsch zeichnet die Karte statt der 3D-Stadt eine flache Straßenkarte (über den Globus-Knopf) – und von selbst, wenn die 3D-Ansichten des Tages aufgebraucht sind oder sich nicht laden lassen. Deren Kacheln lädt dein Browser unmittelbar von Mapbox (Mapbox, Inc., 740 15th Street NW, 5th Floor, Washington, DC 20005, USA); Mapbox erhält dabei deine IP-Adresse und die Adressen der angefragten Kacheln, also den Kartenausschnitt. Solange die 3D-Stadt zu sehen ist, geht keine Anfrage an Mapbox. Mapbox überträgt Daten in die USA; die Übermittlung sichern Standardvertragsklauseln (Art. 46 DSGVO) ab. Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO, das berechtigte Interesse, die Karte zu zeigen, um die du diese Seite aufgerufen hast. Mehr unter mapbox.com/legal/privacy.',
         ],
       },
       {
@@ -173,7 +175,7 @@ const PRIVACY: Record<Lang, LegalText> = {
       {
         heading: 'In short',
         paragraphs: [
-          'This site sets no cookies and has no tracking, no analytics scripts, no advertising and no accounts. What it processes follows from what a map in a browser needs: the server that delivers it sees your IP address and keeps it only shortened – and the services the map fetches its city models, the weather and the webcam pictures from see it too. Everything else is below.',
+          'This site sets no cookies and has no tracking, no analytics scripts, no advertising and no accounts. What it processes follows from what a map in a browser needs: the server that delivers it sees your IP address and keeps it only shortened or, for a day, as a checksum – and the services the map fetches its city models, the weather and the webcam pictures from see it too. Everything else is below.',
         ],
       },
       {
@@ -187,14 +189,15 @@ const PRIVACY: Record<Lang, LegalText> = {
       {
         heading: 'City models from Google and Cesium',
         paragraphs: [
-          'The 3D city model is Google’s Photorealistic 3D Tiles. Your browser loads them directly from Google (Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Ireland, and Google LLC, USA); Google receives your IP address and the addresses of the tiles requested – that is, which part of the city you are looking at. The tiles are brokered by Cesium ion (Bentley Systems, Inc., 685 Stockton Drive, Exton, PA 19341, USA), the tool the map is drawn with; Cesium sees your IP address too.',
+          'The 3D city model is Google’s Photorealistic 3D Tiles. Your browser loads them directly from Google (Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Ireland, and Google LLC, USA); Google receives your IP address and the addresses of the tiles requested – that is, which part of the city you are looking at. The tiles are brokered by Cesium ion (Bentley Systems, Inc., 685 Stockton Drive, Exton, PA 19341, USA), the tool the map is drawn with: this site’s server fetches the access from there without passing on your IP address; your browser loads the logos of the attribution from Cesium itself, and Cesium sees your IP address in doing so.',
+          'The number of 3D views is limited, in total and per connection. To count them, the server stores a checksum of your IP address, made with a random value that is new every day, and how often it fetched a 3D view that day – not the address itself. Both are deleted with the first request on a new day. The legal basis is Art. 6 (1) (f) GDPR, the legitimate interest in no single visitor using up everyone’s share.',
           'Without these data there is no map – they are the service itself, not an ingredient of it. The legal basis is therefore Art. 6 (1) (f) GDPR, the legitimate interest in showing the map you opened this site for. Both providers transfer data to the USA; Google LLC is certified under the EU-US Data Privacy Framework (Art. 45 GDPR), and standard contractual clauses (Art. 46 GDPR) cover the rest. More at policies.google.com/privacy and cesium.com/legal/privacy-policy.',
         ],
       },
       {
         heading: 'Flat map (Mapbox)',
         paragraphs: [
-          'On request the map draws a flat street map instead of the 3D city (Layers → "Flat map"). Your browser loads its tiles directly from Mapbox (Mapbox, Inc., 740 15th Street NW, 5th Floor, Washington, DC 20005, USA); Mapbox receives your IP address and the addresses of the tiles requested, that is, the part of the map on screen. As long as the switch is off – and it is when you open the site – no request goes to Mapbox. Mapbox transfers data to the USA; standard contractual clauses (Art. 46 GDPR) cover the transfer. Legal basis: Art. 6 (1) (f) GDPR, the legitimate interest in showing the map you switched on. More at mapbox.com/legal/privacy.',
+          'On request the map draws a flat street map instead of the 3D city (with the globe button) – and by itself when the day’s 3D views are used up or cannot be loaded. Your browser loads its tiles directly from Mapbox (Mapbox, Inc., 740 15th Street NW, 5th Floor, Washington, DC 20005, USA); Mapbox receives your IP address and the addresses of the tiles requested, that is, the part of the map on screen. As long as the 3D city is on screen, no request goes to Mapbox. Mapbox transfers data to the USA; standard contractual clauses (Art. 46 GDPR) cover the transfer. Legal basis: Art. 6 (1) (f) GDPR, the legitimate interest in showing the map you opened this site for. More at mapbox.com/legal/privacy.',
         ],
       },
       {

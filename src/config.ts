@@ -8,25 +8,10 @@
 
 export const config = {
   /**
-   * Cesium Ion token, always from the environment – no token lives in the
-   * source. Ion tokens are client-side and end up in the browser bundle
-   * either way, so every CI build takes the one restricted to the site's
-   * domain (ION_TOKEN_DEPLOY in .github/workflows/ci.yml – one token for
-   * every build, or builds of one tree would differ and could not stand in
-   * for each other), and a local checkout its own from .env (see
-   * .env.example).
-   *
-   * Empty means no Ion access: the map falls back to the wireframe globe
-   * and the panel shows the fallback badge.
-   */
-  cesiumIonToken: (import.meta.env?.VITE_CESIUM_ION_TOKEN as string | undefined) ?? '',
-
-  /**
    * The flat map – the layers popover's alternative to the 3D tiles (see
    * lib/basemap.ts and map/FlatBasemap.ts): Mapbox raster tiles of two
    * styles of the site's own, one drawn for the day and one for the
-   * night. The token is a public one and, like the Ion token above, comes
-   * from the environment only: the deployed site is built with one
+   * night. The token is a public one and comes from the environment only: the deployed site is built with one
    * restricted to its own domain (see .github/workflows/ci.yml), a local
    * checkout takes an unrestricted one from .env. Empty means no Mapbox
    * access: the flat map is then the bare dark globe with the offline

@@ -30,7 +30,7 @@ allowed-tools: Bash(git status *) Bash(git diff *) Bash(git log *) Bash(git bran
    change settles or alters something it records. Say what the sweep changed,
    or that it found nothing to change.
 
-3. **Check.** `npm run typecheck` and `npm test`. The six parity scripts
+3. **Check.** `npm run typecheck` and `npm test`. The seven parity scripts
    (`node scripts/test-*.mjs`, the list in ci.yml) when `server/api/` or a
    TypeScript twin changed. The e2e specs the change touches
    (`npx playwright test e2e/<spec>`), not the whole suite unless asked. On a

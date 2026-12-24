@@ -64,7 +64,7 @@ declare global {
       stopScreenPosition: (id: string) => { x: number; y: number } | null
       dataSource: string
       /** Which ground the map ended up on ('offline' with ?offline=1, 'flat' on the flat map). */
-      tilesetStatus: () => 'loading' | 'google-3d-tiles' | 'flat' | 'offline' | 'failed'
+      tilesetStatus: () => 'loading' | 'google-3d-tiles' | 'flat' | 'offline' | 'limit' | 'failed'
       /** The ground the map draws from (src/lib/basemap.ts), and the layers popover's switch. */
       basemap: () => '3d' | 'flat'
       setBasemap: (kind: '3d' | 'flat') => void

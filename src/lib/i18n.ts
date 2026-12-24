@@ -29,6 +29,12 @@ const en = {
   'sim.aheadNoticeDetail':
     'Ships and aircraft cannot be shown in the future, so they keep moving at real speed and position.',
   'sim.noticeClose': 'Dismiss the notice',
+  // The notice when the 3D city does not come up – see lib/tiles-session.ts
+  'tiles.limit': 'No 3D city left for today',
+  'tiles.limitDetail':
+    'The number of 3D views a day is limited. The flat street map takes over; the 3D city is back tomorrow.',
+  'tiles.failed': 'The 3D city could not be loaded',
+  'tiles.failedDetail': 'The flat street map takes over. The globe button tries again.',
   'layers.title': 'Layers',
   'layers.routes': 'Routes',
   'layers.stops': 'Stops',
@@ -457,6 +463,11 @@ const de: Record<MessageKey, string> = {
   'sim.aheadNoticeDetail':
     'Schiffe und Flugzeuge lassen sich nicht in die Zukunft versetzen, sie bewegen sich weiter wie in echt.',
   'sim.noticeClose': 'Hinweis schließen',
+  'tiles.limit': 'Für heute keine 3D-Stadt mehr',
+  'tiles.limitDetail':
+    'Die Zahl der 3D-Ansichten pro Tag ist begrenzt. Die flache Straßenkarte springt ein, morgen ist die 3D-Stadt wieder da.',
+  'tiles.failed': 'Die 3D-Stadt ließ sich nicht laden',
+  'tiles.failedDetail': 'Die flache Straßenkarte springt ein. Der Globus-Knopf versucht es erneut.',
   'layers.title': 'Ebenen',
   'layers.routes': 'Routen',
   'layers.stops': 'Haltestellen',

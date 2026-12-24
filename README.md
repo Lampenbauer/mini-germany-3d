@@ -141,7 +141,7 @@ Tokens live in `.env` (see [.env.example](.env.example)), never in the source:
 
 | Variable | For |
 |---|---|
-| `VITE_CESIUM_ION_TOKEN` | Google's 3D tiles via Cesium ion (asset 2275207 must be enabled in the account). Without it the map is a wireframe globe. The deployed site is built with a token restricted to `minigermany3d.com` in `.github/workflows/ci.yml` |
+| `CESIUM_ION_TOKEN` | Google's 3D tiles via Cesium ion (asset 2275207 must be enabled in the account), read by the dev server's `/api/tiles`. Without it the map opens on the flat map. The deployed site reads its own from a repository secret, see [Deployment](#deployment) |
 | `VITE_MAPBOX_TOKEN` | The flat map's raster tiles (optional; without it the flat map is a bare globe). The styles must be classic Mapbox styles, see `src/config.ts` |
 | `AISSTREAM_KEY`, `WINDY_KEY` | The dev server's AIS and webcam proxies (optional; production reads its own key files, see [Deployment](#deployment)) |
 | `VITE_GTFS_RT_URL` | Overrides the realtime endpoint; an empty string disables GTFS-RT |
@@ -274,10 +274,12 @@ cached under `scripts/.cache/gtfs.zip`.
 | **ADS-B** (adsb.fi open data) | `/api/aircraft?city=…` | Polled every five seconds per city; a keeper polls one circle over all cities every ten seconds from a cron and records five days. Playback 12 s behind, dead-reckoned 20 s ahead; landings come down onto the clamped runway |
 | **Weather** (Open-Meteo) | direct | Rain, cloud cover, temperature, wind and visibility on a quarter-hour grid, the last five days included, so the sky follows the simulated clock |
 | **Webcams** (Windy) | `/api/webcams?city=…` | Pictures polled every ten minutes through a proxy that keeps the key |
+| **3D tiles** (Google, via Cesium ion) | `POST /api/tiles` | Hands out one session per page load from the token it keeps: 30 a day in total, 10 per visitor. Past that the flat map takes over |
 
 Each endpoint has a Vite middleware for development and a PHP twin in
 `server/api/` for shared hosting; parity scripts (`scripts/test-*.mjs`) hold
-the two to the same output and run in CI.
+the two to the same output and run in CI, as does the test of the session
+limits, which only the PHP side has.
 
 ## Deployment
 
@@ -289,7 +291,7 @@ Markdown files and `docs/` starts no run, since neither reaches the site. Secret
 document root as the SSH login sees it, with a trailing slash – on a
 chrooted login an absolute path; one level too high, and the rsync deletes
 the archives beside it),
-`WINDY_KEY`, `CRON_KEY`, and the provider's details for the legal notice as
+`WINDY_KEY`, `CRON_KEY`, `CESIUM_ION_TOKEN`, and the provider's details for the legal notice as
 `OPERATOR_NAME`, `OPERATOR_STREET`, `OPERATOR_PLACE` and `OPERATOR_EMAIL`. The rsync deletes what it does not carry, so everything the site
 reads or writes at run time sits *beside* the document root, never in it:
 
@@ -299,6 +301,7 @@ websites/mini-germany-3d/            ← DEPLOY_TARGET_DIR's parent
 ├── windy-api-key.txt                # fallback for api/webcams.php
 ├── ais-archive/<slug>/*.ndjson      # written by api/ais.php, five days kept
 ├── aircraft-archive/<slug>/*.ndjson # written by api/aircraft.php?record=…, five days kept
+├── tiles-sessions/                  # written by api/tiles.php, the day's count of 3D sessions
 └── website/                         ← DEPLOY_TARGET_DIR, the domain points here
     ├── index.html, assets/, …       # the build – an index.html per city and language
     └── api/                         # the PHP scripts and their city.json copies
@@ -341,7 +344,7 @@ src/
 └── App.tsx                 # the viewer effect (once), the city session effect (per city),
                             # the render loop's pacing, the test API (window.__mg3d)
 
-server/api/                 # realtime.php, ais.php, aircraft.php, webcams.php – the PHP twins
+server/api/                 # realtime.php, ais.php, aircraft.php, webcams.php, tiles.php – the PHP twins
 scripts/                    # the data pipeline (fetch-*.mjs, simplify-network.mjs, add-city.mjs,
                             # hold-back-cities.mjs for the night a city's data fails),
                             # build-vehicle-models.mjs (procedural GLBs for vehicles, ships, aircraft,

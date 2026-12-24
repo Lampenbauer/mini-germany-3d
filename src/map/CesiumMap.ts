@@ -14,12 +14,10 @@ import {
   Cartographic,
   Color,
   Credit,
-  createGooglePhotorealistic3DTileset,
   CustomShader,
   Entity,
   GridImageryProvider,
   HeadingPitchRange,
-  Ion,
   JulianDate,
   Math as CesiumMath,
   Matrix3,
@@ -39,11 +37,13 @@ import {
   Transforms,
   UniformType,
   Viewer,
-  type Cesium3DTileset,
+  Cesium3DTileset,
+  Resource,
 } from 'cesium'
 import { config } from '@/config'
 import { boundingBoxCenter, type BoundingBox, type City } from '@/lib/city'
 import { renderProfileFor, type RenderProfile } from '@/lib/render-profile'
+import { TilesSessionError, tilesSession } from '@/lib/tiles-session'
 import { viewAlongPath, type CameraPath } from '@/lib/camera-path'
 import type { PhotoSettings } from '@/lib/photo-settings'
 import { CameraLens, cameraFramingScale } from './CameraLens'
@@ -107,9 +107,17 @@ import type { VehicleSnapshot } from '@/engine/simulation'
 /**
  * Which ground the map ended up on: Google's tiles, the flat map (see
  * setBasemap – a street map on the bare globe, no tiles at all), the
- * offline grid, or the grid as the fallback for tiles that failed.
+ * offline grid, or no tiles after all: the day's sessions are used up
+ * ('limit', see lib/tiles-session.ts) or they failed – the app answers
+ * either with the flat map.
  */
-export type TilesetStatus = 'loading' | 'google-3d-tiles' | 'flat' | 'offline' | 'failed'
+export type TilesetStatus =
+  | 'loading'
+  | 'google-3d-tiles'
+  | 'flat'
+  | 'offline'
+  | 'limit'
+  | 'failed'
 
 export { TUNNEL_VISIBILITY }
 export { delayBadgeSuffix }
@@ -1003,9 +1011,6 @@ export class CesiumMap {
     this.basemap = opts.basemap ?? DEFAULT_BASEMAP
     this.groundReference = this.groundFirstGuess(opts.city)
 
-    if (!opts.offline) {
-      Ion.defaultAccessToken = config.cesiumIonToken
-    }
     // Every tileset.getHeight ray reads tile geometry back from the GPU;
     // the cache keeps a copy per buffer (see buffer-readback-cache.ts)
     installBufferReadbackCache(renderer.Buffer.prototype)
@@ -1620,7 +1625,14 @@ export class CesiumMap {
    * never drift apart. Not yet on the scene – the caller decides when.
    */
   private async createTileset(): Promise<Cesium3DTileset> {
-    const tileset = await createGooglePhotorealistic3DTileset()
+    const { url, attributions } = await tilesSession()
+    const tileset = await Cesium3DTileset.fromUrl(
+      new Resource({
+        url,
+        // On screen or in the credits dialog, as ion says (Credit.getIonCredit)
+        credits: attributions.map(({ html, collapsible }) => new Credit(html, collapsible === false)),
+      } as Resource.ConstructorOptions),
+    )
     // A tile that arrived may have refined the surface under a ship, a
     // buoy, a bridge deck – the layers read their heights off the tiles
     // again at the next surface generation (surface-generation.ts).
@@ -1727,18 +1739,25 @@ export class CesiumMap {
       this.scheduleGroundBootstrap(2000)
     } catch (error) {
       console.error('Failed to load Google Photorealistic 3D Tiles:', error)
-      if (this.destroyed) return
-      // Fallback: dark globe with grid so the simulation stays usable
-      this.viewer.scene.imageryLayers.addImageryProvider(
-        new GridImageryProvider({
-          color: Color.fromCssColorString('#22304a').withAlpha(0.6),
-          glowColor: Color.TRANSPARENT,
-          backgroundColor: Color.fromCssColorString('#0c1322'),
-          cells: 4,
-        }),
-      )
+      // Nobody is waiting for the tiles on the flat map (see setBasemap)
+      if (this.destroyed || this.basemap === 'flat') return
+      // The app goes on to the flat map; without a token for its pictures
+      // that is a bare globe, and the grid gives it something to stand on
+      const layers = this.viewer.scene.imageryLayers
+      if (!FlatBasemap.available && layers.length === 0) {
+        layers.addImageryProvider(
+          new GridImageryProvider({
+            color: Color.fromCssColorString('#22304a').withAlpha(0.6),
+            glowColor: Color.TRANSPARENT,
+            backgroundColor: Color.fromCssColorString('#0c1322'),
+            cells: 4,
+          }),
+        )
+      }
       this.requestRender()
-      this.opts.onTilesetStatus?.('failed')
+      this.opts.onTilesetStatus?.(
+        error instanceof TilesSessionError && error.reason === 'limit' ? 'limit' : 'failed',
+      )
     }
   }
 

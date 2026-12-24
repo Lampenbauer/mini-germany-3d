@@ -56,17 +56,13 @@ permissions:
   contents: read
 
 env:
-  # Cesium Ion token of the deployed site. Restricted to
-  # minigermany3d.com in the Ion dashboard, so it is useless
-  # anywhere else and does not need to be a secret – it ships inside the
-  # browser bundle regardless. Every build uses it, including the ones
+  # The Mapbox token of the deployed site's flat map: public, it ships in
+  # the browser bundle, and locked to minigermany3d.com in the Mapbox
+  # account (see src/config.ts). Every build uses it, including the ones
   # that never leave CI: builds of one source tree have to be byte-equal
-  # for a later run to reuse one (see "Identify the source tree"), and a
-  # second token would break that. A build downloaded and served from
-  # somewhere other than that domain falls back to the wireframe globe.
-  ION_TOKEN_DEPLOY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJub25jZSI6IlhQN3BHeHU1cE5FUGxsSnYiLCJqdGkiOiIyNTExMGU2Yi03ZmRkLTQ4ZGQtYjZjOS03YWZjNGNkMTE5MGEiLCJpZCI6NDY3MjAyLCJzdWIiOiJMYW1wZSIsImlzcyI6Imh0dHBzOi8vYXBpLmNlc2l1bS5jb20iLCJhdWQiOiJNaW5pIEdlcm1hbnkgM0QiLCJpYXQiOjE3ODkwNTcwODl9.WCStuvJT4BrUy9_nvfL9RtaSuk-yvWE9xjmGOS3IoWg
-  # The Mapbox token for the flat map, the same way: public, and locked
-  # to minigermany3d.com in the Mapbox account (see src/config.ts)
+  # for a later run to reuse one (see "Identify the source tree"). The
+  # Cesium ion token is not here and in no build: it is the secret
+  # CESIUM_ION_TOKEN, read by api/tiles.php (see "Put the keys in place").
   MAPBOX_TOKEN_DEPLOY: pk.eyJ1IjoibGFtcGVuYmF1ZXIiLCJhIjoiY211MHY3M2oxMTU1MjJ6czhhZGlxa2Z0OCJ9.fclX9yNUNKjQUowdd-4X2Q
 
 jobs:
@@ -383,7 +379,7 @@ jobs:
           HELD_BACK_LOG: ${{ runner.temp }}/held-back.txt
         run: node scripts/hold-back-cities.mjs
 
-      - name: PHP twin parity tests (api/realtime.php, api/ais.php, api/aircraft.php)
+      - name: PHP twin parity tests (api/realtime.php, api/ais.php, api/aircraft.php), api/tiles.php's limits
         if: >-
           success() &&
           (steps.holdback.outputs.changed || steps.datacheck.outputs.changed) == 'true' &&
@@ -395,6 +391,7 @@ jobs:
           node scripts/test-ais-archive-parity.mjs
           node scripts/test-aircraft-parity.mjs
           node scripts/test-aircraft-archive-parity.mjs
+          node scripts/test-tiles-limit.mjs
 
       - name: Production build
         if: >-
@@ -402,7 +399,7 @@ jobs:
           (steps.holdback.outputs.changed || steps.datacheck.outputs.changed) == 'true' &&
           steps.reuse.outputs.run_id == ''
         run: |
-          # Every build gets the domain-restricted token, because every
+          # Every build gets the domain-restricted Mapbox token, because every
           # build is now a deploy candidate: the artifact is keyed by the
           # source tree it was built from and reused by any later run of
           # that same tree (see BUILD_TREE), which only holds if they are
@@ -410,7 +407,6 @@ jobs:
           # file in the clear, so nothing is given away by using it
           # everywhere; the E2E suite runs against the dev server, not
           # this build, so it does not care either way.
-          export VITE_CESIUM_ION_TOKEN="$ION_TOKEN_DEPLOY"
           export VITE_MAPBOX_TOKEN="$MAPBOX_TOKEN_DEPLOY"
           # The provider named in the legal and privacy notices
           # (src/lib/legal.ts) comes from the repository's secrets, never
@@ -553,6 +549,7 @@ jobs:
           cp server/api/ais.php dist/api/
           cp server/api/aircraft.php dist/api/
           cp server/api/webcams.php dist/api/
+          cp server/api/tiles.php dist/api/
           # No keys in here: the deploy and the restore job put them in
           # place right before the upload (see "Put the keys in place").
           # Every city's definition (the boxes ais.php subscribes with and
@@ -650,12 +647,16 @@ jobs:
       #  - CRON_KEY → api/cron-key.txt, the key the two keeper crons send
       #    (api/ais?listen=…&key=…, api/aircraft?record=…&key=…). Without
       #    it anyone may start a keeper, as before there was a key.
+      #  - CESIUM_ION_TOKEN → api/ion-token.txt, for api/tiles.php, which
+      #    hands out the 3D tiles' sessions. Without it the site opens on
+      #    the flat map.
       - name: Put the keys in place
         env:
           WINDY_KEY: ${{ secrets.WINDY_KEY }}
           CRON_KEY: ${{ secrets.CRON_KEY }}
+          CESIUM_ION_TOKEN: ${{ secrets.CESIUM_ION_TOKEN }}
         run: |
-          rm -f dist/api/webcams-key.txt dist/api/cron-key.txt
+          rm -f dist/api/webcams-key.txt dist/api/cron-key.txt dist/api/ion-token.txt
           if [ -n "$WINDY_KEY" ]; then
             printf '%s' "$WINDY_KEY" > dist/api/webcams-key.txt
           fi
@@ -663,6 +664,11 @@ jobs:
             printf '%s' "$CRON_KEY" > dist/api/cron-key.txt
           else
             echo "::warning::Secret CRON_KEY is not set – anyone may start the AIS and ADS-B keepers."
+          fi
+          if [ -n "$CESIUM_ION_TOKEN" ]; then
+            printf '%s' "$CESIUM_ION_TOKEN" > dist/api/ion-token.txt
+          else
+            echo "::warning::Secret CESIUM_ION_TOKEN is not set – the site has no 3D tiles, only the flat map."
           fi
 
       - name: Upload via rsync over SSH
@@ -785,8 +791,9 @@ jobs:
         env:
           WINDY_KEY: ${{ secrets.WINDY_KEY }}
           CRON_KEY: ${{ secrets.CRON_KEY }}
+          CESIUM_ION_TOKEN: ${{ secrets.CESIUM_ION_TOKEN }}
         run: |
-          rm -f dist/api/webcams-key.txt dist/api/cron-key.txt
+          rm -f dist/api/webcams-key.txt dist/api/cron-key.txt dist/api/ion-token.txt
           if [ -n "$WINDY_KEY" ]; then
             printf '%s' "$WINDY_KEY" > dist/api/webcams-key.txt
           fi
@@ -794,6 +801,11 @@ jobs:
             printf '%s' "$CRON_KEY" > dist/api/cron-key.txt
           else
             echo "::warning::Secret CRON_KEY is not set – anyone may start the AIS and ADS-B keepers."
+          fi
+          if [ -n "$CESIUM_ION_TOKEN" ]; then
+            printf '%s' "$CESIUM_ION_TOKEN" > dist/api/ion-token.txt
+          else
+            echo "::warning::Secret CESIUM_ION_TOKEN is not set – the site has no 3D tiles, only the flat map."
           fi
 
       - name: Upload via rsync over SSH

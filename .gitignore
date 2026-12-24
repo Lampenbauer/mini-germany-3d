@@ -25,6 +25,8 @@ server/api/ais-key.txt
 server/api/webcams-key.txt
 # Keeper cron key for local ais.php/aircraft.php tests (see either script)
 server/api/cron-key.txt
+# Cesium ion token for local tiles.php tests (see server/api/tiles.php)
+server/api/ion-token.txt
 
 # Editor/OS
 .vscode/*

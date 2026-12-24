@@ -94,6 +94,7 @@ import {
   SPEED_STEPS,
 } from '@/lib/clock'
 import { FUTURE_NOTICE_DURATION_MS, FutureNotice } from '@/lib/future-notice'
+import { TILES_NOTICE_DURATION_MS } from '@/lib/tiles-session'
 import { isInTunnel } from '@/lib/tunnels'
 import {
   fullscreenElement,
@@ -935,7 +936,7 @@ export default function App() {
   /** Picks a reading, so the viewer effect can reach selectView. */
   const selectViewRef = useRef<(view: MapView) => void>(() => {})
   /** The flat map switch as the test API reaches it (defined with the other layer handlers below). */
-  const handleToggleFlatBasemapRef = useRef<(flat: boolean) => void>(() => {})
+  const handleToggleFlatBasemapRef = useRef<(flat: boolean, fallback?: boolean) => void>(() => {})
   /** Switches the traffic categories as an edited hash names them (see applyHiddenTraffic). */
   const applyHiddenTrafficRef = useRef<(hidden: ReadonlySet<TrafficCategory>) => void>(() => {})
   /** Raises the diagram without a morph, for a link that opens into it. */
@@ -1160,6 +1161,17 @@ export default function App() {
   const welcomePickedAtRef = useRef(0)
   /** Whether the screen is up, asking or loading. */
   const welcomeShown = welcomePhase !== 'closed'
+  /** Why the flat map took over, until the notice has said so (see onTilesetStatus). */
+  const [tilesNotice, setTilesNotice] = useState<'limit' | 'failed' | null>(null)
+  // Not behind the welcome screen, where the notice would run out unseen
+  useEffect(() => {
+    if (tilesNotice === null || welcomeShown) return
+    toast.info(t(tilesNotice === 'limit' ? 'tiles.limit' : 'tiles.failed'), {
+      description: t(tilesNotice === 'limit' ? 'tiles.limitDetail' : 'tiles.failedDetail'),
+      duration: TILES_NOTICE_DURATION_MS,
+    })
+    setTilesNotice(null)
+  }, [tilesNotice, welcomeShown])
   /**
    * Whether it is still asking – the one phase the city session waits
    * out. A boolean of its own so the session effect, which depends on
@@ -1300,6 +1312,12 @@ export default function App() {
   const showLabelsRef = useRef(showLabels)
   const showWebcamsRef = useRef(showWebcams)
   const flatBasemapRef = useRef(flatBasemap)
+  /**
+   * The flat map stands in for tiles that did not come (see
+   * onTilesetStatus) – nobody chose it, so it stays out of the hash: a
+   * link copied today opens on the 3D city tomorrow.
+   */
+  const flatFallbackRef = useRef(false)
   const showCloudsRef = useRef(showClouds)
   const photoRef = useRef(photo)
   const pausedRef = useRef(paused)
@@ -1644,7 +1662,7 @@ export default function App() {
           stopsHidden: !showStopsRef.current,
           labelsHidden: !showLabelsRef.current,
           webcamsHidden: !showWebcamsRef.current,
-          flatBasemap: flatBasemapRef.current,
+          flatBasemap: flatBasemapRef.current && !flatFallbackRef.current,
           weather: weatherModeRef.current,
           clouds: showCloudsRef.current,
           hiddenTraffic: hiddenTrafficNow(),
@@ -1708,6 +1726,11 @@ export default function App() {
       onSelectStop: selectStop,
       onTilesetStatus: (status) => {
         tilesetStatusRef.current = status
+        if (status !== 'limit' && status !== 'failed') return
+        // No 3D city: the flat map takes over, and says why. The globe
+        // on the rail asks for the tiles again.
+        handleToggleFlatBasemapRef.current(true, true)
+        setTilesNotice(status)
       },
       onCameraChanged: scheduleHashWrite,
     })
@@ -1778,7 +1801,9 @@ export default function App() {
         setShowWebcams(webcamsVisible)
         map.setWebcamsVisible(webcamsVisible)
       }
-      if (ui.flatBasemap !== flatBasemapRef.current) {
+      // A fallback is not in the hash, so its absence there asks for nothing
+      if (ui.flatBasemap) flatFallbackRef.current = false
+      if (ui.flatBasemap !== flatBasemapRef.current && !flatFallbackRef.current) {
         flatBasemapRef.current = ui.flatBasemap
         setFlatBasemap(ui.flatBasemap)
         map.setBasemap(ui.flatBasemap ? 'flat' : '3d')
@@ -3285,8 +3310,12 @@ export default function App() {
     writeHashRef.current()
   }, [])
 
-  /** The flat map on or off – the ground under everything (see CesiumMap.setBasemap). */
-  const handleToggleFlatBasemap = useCallback((flat: boolean) => {
+  /**
+   * The flat map on or off – the ground under everything (see
+   * CesiumMap.setBasemap); `fallback` when it stands in for the tiles.
+   */
+  const handleToggleFlatBasemap = useCallback((flat: boolean, fallback = false) => {
+    flatFallbackRef.current = fallback
     flatBasemapRef.current = flat
     setFlatBasemap(flat)
     mapRef.current?.setBasemap(flat ? 'flat' : '3d')

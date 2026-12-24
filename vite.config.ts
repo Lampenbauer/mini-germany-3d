@@ -570,6 +570,70 @@ function webcamsPlugin(): Plugin {
   }
 }
 
+/**
+ * Dev/preview middleware for /api/tiles: asks Cesium ion for the address
+ * of Google's 3D tiles and hands it to the browser, as api/tiles.php does
+ * in production – there with a limit per day and visitor, here without
+ * (see the header there for why the token stays on the server).
+ *
+ * Needs CESIUM_ION_TOKEN (env or .env, not VITE_-prefixed – the token
+ * must never reach the client bundle). Without it the endpoint answers
+ * 503 and the app opens on the flat map.
+ */
+function tilesPlugin(): Plugin {
+  const ION_URL = 'https://api.cesium.com/v1/assets/2275207/endpoint'
+  let token = process.env.CESIUM_ION_TOKEN ?? ''
+
+  const askIon = async (): Promise<string> => {
+    const response = await fetch(ION_URL, {
+      // The token is locked to the site, and ion checks this header
+      headers: { Authorization: `Bearer ${token}`, Referer: 'https://minigermany3d.com/' },
+    })
+    if (!response.ok) throw new Error(`Cesium ion answered HTTP ${response.status}`)
+    const data = (await response.json()) as { options: { url: string }; attributions?: unknown[] }
+    return JSON.stringify({ url: data.options.url, attributions: data.attributions ?? [] })
+  }
+
+  const handle = (req: IncomingMessage, res: ServerResponse, next: () => void): void => {
+    if (!req.url || !req.url.startsWith('/api/tiles')) {
+      next()
+      return
+    }
+    const answer = (status: number, body: string): void => {
+      res.statusCode = status
+      res.setHeader('Content-Type', 'application/json')
+      res.setHeader('Cache-Control', 'no-store')
+      res.end(body)
+    }
+    if (req.method !== 'POST') {
+      answer(405, JSON.stringify({ error: 'POST only' }))
+      return
+    }
+    if (!token) {
+      answer(503, JSON.stringify({ error: 'CESIUM_ION_TOKEN is not set - no 3D tiles' }))
+      return
+    }
+    askIon()
+      .then((body) => answer(200, body))
+      .catch((error: unknown) =>
+        answer(502, JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
+      )
+  }
+
+  return {
+    name: 'tiles',
+    configResolved(config) {
+      token ||= loadEnv(config.mode, config.root, '').CESIUM_ION_TOKEN ?? ''
+    },
+    configureServer(server) {
+      server.middlewares.use(handle)
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(handle)
+    },
+  }
+}
+
 /** A page as src/lib/site-pages.ts describes it – what the plugin needs of it. */
 interface StaticPage {
   /** Where it is served: `/`, `/en/`, `/kiel/`, `/en/kiel/`. */
@@ -672,6 +736,7 @@ export default defineConfig({
     aisLivePlugin(),
     aircraftPlugin(),
     webcamsPlugin(),
+    tilesPlugin(),
     prerenderPlugin(),
   ],
   define: {

@@ -704,7 +704,7 @@ async function shaderMode(browser, base) {
   const problems = []
   if (state?.status !== 'google-3d-tiles') {
     const status = state?.status
-    problems.push(`the tiles did not come up (${status}) – is VITE_CESIUM_ION_TOKEN in .env?`)
+    problems.push(`the tiles did not come up (${status}) – is CESIUM_ION_TOKEN in .env (VITE_CESIUM_ION_TOKEN for a commit before /api/tiles)?`)
   } else if (!broke && framesWithTiles < 12) {
     problems.push(`no tiles with content within ${opts.timeout} s – nothing exercised the shader`)
   }

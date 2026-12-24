@@ -289,8 +289,8 @@ copy – a before/after measurement – symlink `public/cesium` as well (the
 postinstall's copy, untracked): without it the dev server answers
 Cesium's workers with index.html, no entity geometry is ever built, and
 the copy measures a different map (a Phase 6 baseline was thrown away
-for it) – and `.env`, or the copy has no ion token and draws the
-wireframe globe. `measure --compare <rev>` does all of it (below).
+for it) – and `.env`, or the copy has no ion token and opens on the
+flat map. `measure --compare <rev>` does all of it (below).
 
 **Claude Code's own tooling lives in `.claude/`, and it repeats rules from
 this file.** [settings.json](.claude/settings.json) runs two hooks:
@@ -1009,7 +1009,7 @@ Standard – an `imports` block, no layers of their own – which the Static
 Tiles API answers with empty 235-byte PNGs, and the map was a bare globe
 until `mapbox/light-v11` and `mapbox/dark-v11` went into `config.flatMap`
 instead; rebuilt on a classic template, own style ids go back there.
-The token rides like the ion token: `VITE_MAPBOX_TOKEN` from `.env`, the
+The token ships in the bundle: `VITE_MAPBOX_TOKEN` from `.env`, the
 domain-locked one in ci.yml; none means no request and a bare globe.
 The tile shader's night, rain wash and cloud shadow do not reach the
 flat map (the imagery is not the tileset); the underground view dims the
@@ -1019,6 +1019,42 @@ it in both languages. `tests/flat-basemap.test.ts` pins the blend and
 the layers, `tests/cesium-route-lift.test.ts` the flattened routes,
 `tests/app.test.tsx` the hash, and `e2e/app.spec.ts` throws the switch
 offline (no pictures there – no token in the tests, and no network).
+
+**The 3D tiles' sessions are handed out by the server, and counted.** On
+10 December 2026 the ion account was charged 6729 sessions of Google's
+tiles in a day; the free plan has 1000 a month, and Cesium's terms let
+it invoice what goes over. The usage page put them on the site's own
+token, which stood in the bundle and in ci.yml, locked to the domain:
+ion checks the Referer header, and a script sends any it likes. (The
+account's *default* token, valid from anywhere, had stood in the public
+history since the first commit as well. Every token that was ever in the
+history has been regenerated; none goes back into it.) ion has no limit
+per token or visitor, so the token is the repository secret
+`CESIUM_ION_TOKEN` now, written to `api/ion-token.txt` by the deploy and
+the restore job like the Windy key, and
+[tiles.php](server/api/tiles.php) asks ion for the tileset's address once
+per page load: 30 sessions a UTC day for everyone (31 days stay under
+the plan), 10 per address, an IPv6 /64 counting as one, addresses kept
+as hashes under a salt that goes with the day. No place to count, no
+session. What was measured for it, on 24 December 2026: one ion call and
+24 fetches of Google's root moved ion's usage by the ion call alone, so
+ion counts calls of its endpoint – which is why the limit sits there, and
+why the Google key in the answer, the same for every token and good from
+anywhere, gives nothing away of this account's quota. The answer never
+changes, and **it is not to be cached for the next visitor**: one ion
+call per session handed out, or the site runs past ion's count. In the
+browser [tiles-session.ts](src/lib/tiles-session.ts) keeps the page's
+session for every tileset after the first (city switch, tree rebuild,
+back from the flat map), as Cesium's own helper did. Past the limit, or
+when anything else fails, `onTilesetStatus` (`'limit'`/`'failed'`) puts
+the map on the flat map with a toast; that fallback is nobody's choice
+and stays out of the hash (`flatFallbackRef`), and the globe button asks
+again. The dev middleware has no limits; it reads `CESIUM_ION_TOKEN` from
+`.env` and sends the site's Referer, so the locked token does. A build or
+a commit from before this carries a dead token: a restore of one has no
+3D city, and `measure --compare` with one needs a `VITE_CESIUM_ION_TOKEN`
+of its own. Google's own API with a daily cap of one's own was no way
+out: it serves no 3D tiles to new projects billed in the EEA.
 
 **Every page is built twice: once by the app, once by the build.** The
 prerender plugin in [vite.config.ts](vite.config.ts) runs
@@ -2909,7 +2945,7 @@ For any AIS change, mind the PHP/TS parity: `scripts/test-ais-parity.mjs`,
 `scripts/test-php-parser.mjs` run in CI – and for the aircraft
 `scripts/test-aircraft-parity.mjs` and
 `scripts/test-aircraft-archive-parity.mjs`; locally the Stop hook runs all
-six when a twin or what it imports changed, so a new parity script goes
+of them, and `scripts/test-tiles-limit.mjs`, when a twin or what it imports changed, so a new parity script goes
 into [gate.sh](.claude/hooks/gate.sh)'s list as well. If ships appear undersized, check
 production for null `lengthM` first — that is a learning/window problem, not a
 model bug.

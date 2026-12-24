@@ -2,7 +2,7 @@
 # Stop: CI's quick checks before Claude hands a turn back. The typecheck when
 # TypeScript changed (`npm run typecheck`, about 4 s), and the PHP twins'
 # parity scripts when a twin or what its TypeScript original imports changed
-# (the six scripts/test-*.mjs, 1.5 s together) – the twins drift silently
+# (the seven scripts/test-*.mjs, 2 s together) – the twins drift silently
 # otherwise, until the push run fails. Silent on a clean tree and on a diff
 # that already passed (a stamp per diff in $TMPDIR). A failure is handed to
 # Claude (exit 2) once; while it is fixing it, stop_hook_active is set and the
@@ -23,9 +23,9 @@ if grep -qE '(\.(ts|tsx|mts)|tsconfig[^/]*\.json)$' <<<"$changed"; then
 fi
 # What the parity scripts import, directly or through the modules they test
 if grep -qE '^(server/api/|scripts/test-|src/cities/definitions\.ts|src/lib/(ais-|aircraft-|archive-|rt-extract|track-curve|city\.ts))' <<<"$changed"; then
-  for s in php-parser ais-parity ais-state ais-archive-parity aircraft-parity aircraft-archive-parity; do
+  for s in php-parser ais-parity ais-state ais-archive-parity aircraft-parity aircraft-archive-parity tiles-limit; do
     out=$(node "scripts/test-$s.mjs" 2>&1) || {
-      printf 'scripts/test-%s.mjs failed – a PHP twin and its TypeScript original disagree:\n%s\n' "$s" "$out" | tail -40 >&2
+      printf 'scripts/test-%s.mjs failed – a PHP twin and its TypeScript original disagree, or tiles.php lost its limits:\n%s\n' "$s" "$out" | tail -40 >&2
       exit 2
     }
   done
