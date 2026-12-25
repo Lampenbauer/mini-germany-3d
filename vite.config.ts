@@ -18,6 +18,15 @@ import {
 import { extractGtfsDelays } from './src/lib/rt-extract.ts'
 import { aisStateVessels, type AisState } from './src/lib/ais-extract.ts'
 import { AisArchiveWriter } from './src/lib/ais-archive.ts'
+import {
+  EURIS_MAX_PAGES,
+  EURIS_PAGE_SIZE,
+  EURIS_POLL_INTERVAL_MS,
+  eurisPageUrl,
+  takeEurisTracks,
+  type EurisTrack,
+  type EurisTwins,
+} from './src/lib/ais-euris.ts'
 import { archiveHourIsOpen, isArchiveHourKey } from './src/lib/archive-hours.ts'
 import { archiveFilePath, archiveFileStore } from './src/lib/archive-fs.ts'
 import {
@@ -197,47 +206,55 @@ function serveArchiveHour(res: ServerResponse, dir: string, slug: string, hour: 
 }
 
 /**
- * Dev/preview middleware for /api/ais: holds ONE aisstream.io WebSocket
- * open (started lazily on the first request, reconnecting on drops),
- * subscribed to every city's bounding box at once – aisstream allows
- * three connections per account, so one per city would not scale – and
- * serves the merged vessel state as JSON, filtered to the box of the
- * city asked for (?city=<slug>). In production api/ais.php does the same
- * job with short listen windows instead of a permanent socket – shared
- * hosting cannot keep one. Extraction logic is shared via
- * src/lib/ais-extract.ts and pinned by scripts/test-ais-parity.mjs.
+ * Dev/preview middleware for /api/ais: holds ONE WebSocket to Open Waters
+ * AIS open (started lazily on the first request, reconnecting on drops),
+ * subscribed to every city's bounding box at once – a token has two
+ * streams, so one per city would not scale – polls EuRIS for the same
+ * boxes beside it, and serves the merged vessel state as JSON, filtered
+ * to the box of the city asked for (?city=<slug>). In production
+ * api/ais.php does the same job with short listen windows instead of a
+ * permanent socket – shared hosting cannot keep one. Extraction logic is
+ * shared via src/lib/ais-extract.ts and src/lib/ais-euris.ts and pinned
+ * by scripts/test-ais-parity.mjs.
  *
  * Every fix heard also goes into the archive under AIS_ARCHIVE_DIR – one
- * file per city and hour, three days kept – and `?hour=YYYY-MM-DDTHH`
+ * file per city and hour, five days kept – and `?hour=YYYY-MM-DDTHH`
  * (with `&from=<byte>` for the tail of the hour still being written)
  * serves a recorded hour back, which is what the app replays when its
  * clock is set into the past. The writer is src/lib/ais-archive.ts, the
  * PHP twin does the same on the hosting; scripts/test-ais-archive-parity.mjs
  * pins them to each other.
  *
- * Needs AISSTREAM_KEY (env or .env, not VITE_-prefixed – the key must
- * never reach the client bundle). Without it the endpoint answers 503 and
- * the app runs without the vessel layer, like offline mode does.
+ * OPENWATERS_KEY and EURIS_TOKEN (env or .env, not VITE_-prefixed – a key
+ * must never reach the client bundle) are both optional: without the
+ * first there is no stream, and EuRIS answers without a token.
  */
 function aisLivePlugin(): Plugin {
   const state: AisState = new Map()
+  const twins: EurisTwins = new Map()
+  const cities = CITIES.filter((city) => city.ais.enabled)
+  const eurisCities = cities.map(({ boundingBox, ais }) => ({
+    box: boundingBox,
+    simulatedSizes: ais.simulatedSizes,
+  }))
   const archive = new AisArchiveWriter(
     archiveFileStore(AIS_ARCHIVE_DIR),
-    CITIES.filter((city) => city.ais.enabled).map(({ slug, boundingBox }) => ({ slug, box: boundingBox })),
+    cities.map(({ slug, boundingBox }) => ({ slug, box: boundingBox })),
   )
-  let apiKey = process.env.AISSTREAM_KEY ?? ''
+  let apiKey = process.env.OPENWATERS_KEY ?? ''
+  let eurisToken = process.env.EURIS_TOKEN ?? ''
   let started = false
 
   const connect = (): void => {
-    const ws = new WebSocket('wss://stream.aisstream.io/v0/stream')
+    const ws = new WebSocket('wss://ais.openwaters.io/v0/stream')
     ws.onopen = () => {
-      // aisstream takes [[lat, lon] SW, [lat, lon] NE] per box; api/ais.php
+      // The stream takes [[lat, lon] SW, [lat, lon] NE] per box; api/ais.php
       // reads the same city.json files (scripts/test-ais-parity.mjs checks
       // that both subscribe alike).
       ws.send(
         JSON.stringify({
           APIKey: apiKey,
-          BoundingBoxes: CITIES.filter((city) => city.ais.enabled).map(({ boundingBox }) => [
+          BoundingBoxes: cities.map(({ boundingBox }) => [
             [boundingBox.south, boundingBox.west],
             [boundingBox.north, boundingBox.east],
           ]),
@@ -247,13 +264,60 @@ function aisLivePlugin(): Plugin {
     ws.onmessage = async (event) => {
       const text = typeof event.data === 'string' ? event.data : await (event.data as Blob).text()
       try {
-        archive.record(state, JSON.parse(text), Date.now())
+        const message = JSON.parse(text)
+        if (message.error) console.warn('[ais] the stream says:', message.error)
+        else archive.record(state, message, Date.now())
       } catch {
         // one malformed message must not kill the stream
       }
     }
     // Covers errors too – an errored socket closes right after.
     ws.onclose = () => setTimeout(connect, 10_000)
+  }
+
+  /** Every ship EuRIS has in one box, page after page. */
+  const fetchBox = async (box: (typeof eurisCities)[number]['box']): Promise<EurisTrack[]> => {
+    const tracks: EurisTrack[] = []
+    for (let page = 0; page < EURIS_MAX_PAGES; page++) {
+      const res = await fetch(eurisPageUrl(box, page * EURIS_PAGE_SIZE), {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'mini-germany-3d (https://minigermany3d.com)',
+          ...(eurisToken ? { Authorization: `Bearer ${eurisToken}` } : {}),
+        },
+        signal: AbortSignal.timeout(6_000),
+      })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const { items } = (await res.json()) as { items?: EurisTrack[] }
+      if (!Array.isArray(items)) throw new Error('no items in the answer')
+      tracks.push(...items)
+      if (items.length < EURIS_PAGE_SIZE) break
+    }
+    return tracks
+  }
+
+  const pollEuris = async (): Promise<void> => {
+    const startedAt = Date.now()
+    const tracks: EurisTrack[] = []
+    // One city after the other: a round is no reason for a burst
+    for (const city of cities) {
+      try {
+        tracks.push(...(await fetchBox(city.boundingBox)))
+      } catch (error) {
+        console.warn(`[ais] EuRIS failed for ${city.slug}:`, error instanceof Error ? error.message : error)
+      }
+    }
+    const now = Date.now()
+    takeEurisTracks(
+      state,
+      twins,
+      tracks,
+      eurisCities,
+      now,
+      (raw) => archive.record(state, raw, now),
+      (id) => archive.leave(state, id, now),
+    )
+    setTimeout(pollEuris, Math.max(0, startedAt + EURIS_POLL_INTERVAL_MS - now))
   }
 
   const handle = (req: IncomingMessage, res: ServerResponse, next: () => void): void => {
@@ -269,14 +333,10 @@ function aisLivePlugin(): Plugin {
       res.end(JSON.stringify({ error: 'Unknown city' }))
       return
     }
-    if (!apiKey) {
-      res.statusCode = 503
-      res.end(JSON.stringify({ error: 'AISSTREAM_KEY is not set - vessel layer disabled' }))
-      return
-    }
     if (!started) {
       started = true
-      connect()
+      if (apiKey) connect()
+      void pollEuris()
     }
     const params = new URL(req.url, 'http://localhost').searchParams
     const hour = params.get('hour')
@@ -295,7 +355,9 @@ function aisLivePlugin(): Plugin {
     configResolved(config) {
       // .env values (unprefixed ones included) are not in process.env –
       // loadEnv picks them up without exposing them to the client.
-      apiKey ||= loadEnv(config.mode, config.root, '').AISSTREAM_KEY ?? ''
+      const env = loadEnv(config.mode, config.root, '')
+      apiKey ||= env.OPENWATERS_KEY ?? ''
+      eurisToken ||= env.EURIS_TOKEN ?? ''
     },
     configureServer(server) {
       server.middlewares.use(handle)

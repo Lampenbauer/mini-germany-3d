@@ -9,8 +9,8 @@
  * What the privacy notice says has to stay true to what the app does:
  * which hosts the browser talks to itself (Google's tiles, Cesium's credit
  * logos, Mapbox's tiles for the flat map, Open-Meteo, Windy's pictures),
- * which it reaches only through this site's own API (Cesium ion, aisstream,
- * adsb.fi, gtfs.de), what that API keeps (api/tiles.php's count), what is in
+ * which it reaches only through this site's own API (Cesium ion, Open
+ * Waters AIS, EuRIS, adsb.fi, gtfs.de), what that API keeps (api/tiles.php's count), what is in
  * localStorage, and that there are no cookies and no tracking. A new
  * third-party request from the browser, a cookie or an analytics script
  * is a change to this file as much as to the code.
@@ -143,7 +143,7 @@ const PRIVACY: Record<Lang, LegalText> = {
       {
         heading: 'Schiffe, Flugzeuge, Fahrpläne',
         paragraphs: [
-          'Die Positionen der Schiffe (AIS) und der Flugzeuge (ADS-B) sowie die Fahrpläne und Verspätungen holt mein eigener Server bei aisstream.io, adsb.fi und gtfs.de – dein Browser spricht dafür nur mit minigermany3d.com. An diese Dienste geht nichts über dich; deine IP-Adresse erscheint dort nicht.',
+          'Die Positionen der Schiffe (AIS) und der Flugzeuge (ADS-B) sowie die Fahrpläne und Verspätungen holt mein eigener Server bei Open Waters AIS (openwaters.io), EuRIS (eurisportal.eu), adsb.fi und gtfs.de – dein Browser spricht dafür nur mit minigermany3d.com. An diese Dienste geht nichts über dich; deine IP-Adresse erscheint dort nicht.',
         ],
       },
       {
@@ -215,7 +215,7 @@ const PRIVACY: Record<Lang, LegalText> = {
       {
         heading: 'Ships, aircraft, timetables',
         paragraphs: [
-          'The positions of the ships (AIS) and the aircraft (ADS-B), the timetables and the delays are fetched by my own server from aisstream.io, adsb.fi and gtfs.de – your browser talks only to minigermany3d.com for them. Nothing about you goes to these services; your IP address does not appear there.',
+          'The positions of the ships (AIS) and the aircraft (ADS-B), the timetables and the delays are fetched by my own server from Open Waters AIS (openwaters.io), EuRIS (eurisportal.eu), adsb.fi and gtfs.de – your browser talks only to minigermany3d.com for them. Nothing about you goes to these services; your IP address does not appear there.',
         ],
       },
       {

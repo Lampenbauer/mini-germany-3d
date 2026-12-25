@@ -650,13 +650,19 @@ jobs:
       #  - CESIUM_ION_TOKEN → api/ion-token.txt, for api/tiles.php, which
       #    hands out the 3D tiles' sessions. Without it the site opens on
       #    the flat map.
+      #  - OPENWATERS_KEY → api/openwaters-key.txt and EURIS_TOKEN →
+      #    api/euris-token.txt, for api/ais.php. Without the first the ships
+      #    are EuRIS's alone; EuRIS answers without its token as well.
       - name: Put the keys in place
         env:
           WINDY_KEY: ${{ secrets.WINDY_KEY }}
           CRON_KEY: ${{ secrets.CRON_KEY }}
           CESIUM_ION_TOKEN: ${{ secrets.CESIUM_ION_TOKEN }}
+          OPENWATERS_KEY: ${{ secrets.OPENWATERS_KEY }}
+          EURIS_TOKEN: ${{ secrets.EURIS_TOKEN }}
         run: |
-          rm -f dist/api/webcams-key.txt dist/api/cron-key.txt dist/api/ion-token.txt
+          rm -f dist/api/webcams-key.txt dist/api/cron-key.txt dist/api/ion-token.txt \
+            dist/api/openwaters-key.txt dist/api/euris-token.txt
           if [ -n "$WINDY_KEY" ]; then
             printf '%s' "$WINDY_KEY" > dist/api/webcams-key.txt
           fi
@@ -669,6 +675,14 @@ jobs:
             printf '%s' "$CESIUM_ION_TOKEN" > dist/api/ion-token.txt
           else
             echo "::warning::Secret CESIUM_ION_TOKEN is not set – the site has no 3D tiles, only the flat map."
+          fi
+          if [ -n "$OPENWATERS_KEY" ]; then
+            printf '%s' "$OPENWATERS_KEY" > dist/api/openwaters-key.txt
+          else
+            echo "::warning::Secret OPENWATERS_KEY is not set – no ships in Rostock and Berlin, and none with a name."
+          fi
+          if [ -n "$EURIS_TOKEN" ]; then
+            printf '%s' "$EURIS_TOKEN" > dist/api/euris-token.txt
           fi
 
       - name: Upload via rsync over SSH
@@ -792,8 +806,11 @@ jobs:
           WINDY_KEY: ${{ secrets.WINDY_KEY }}
           CRON_KEY: ${{ secrets.CRON_KEY }}
           CESIUM_ION_TOKEN: ${{ secrets.CESIUM_ION_TOKEN }}
+          OPENWATERS_KEY: ${{ secrets.OPENWATERS_KEY }}
+          EURIS_TOKEN: ${{ secrets.EURIS_TOKEN }}
         run: |
-          rm -f dist/api/webcams-key.txt dist/api/cron-key.txt dist/api/ion-token.txt
+          rm -f dist/api/webcams-key.txt dist/api/cron-key.txt dist/api/ion-token.txt \
+            dist/api/openwaters-key.txt dist/api/euris-token.txt
           if [ -n "$WINDY_KEY" ]; then
             printf '%s' "$WINDY_KEY" > dist/api/webcams-key.txt
           fi
@@ -806,6 +823,14 @@ jobs:
             printf '%s' "$CESIUM_ION_TOKEN" > dist/api/ion-token.txt
           else
             echo "::warning::Secret CESIUM_ION_TOKEN is not set – the site has no 3D tiles, only the flat map."
+          fi
+          if [ -n "$OPENWATERS_KEY" ]; then
+            printf '%s' "$OPENWATERS_KEY" > dist/api/openwaters-key.txt
+          else
+            echo "::warning::Secret OPENWATERS_KEY is not set – no ships in Rostock and Berlin, and none with a name."
+          fi
+          if [ -n "$EURIS_TOKEN" ]; then
+            printf '%s' "$EURIS_TOKEN" > dist/api/euris-token.txt
           fi
 
       - name: Upload via rsync over SSH

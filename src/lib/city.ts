@@ -11,7 +11,7 @@
  *   - the Overpass queries of the data pipeline (scripts/lib/overpass.mjs)
  *   - the camera fence of the map (src/map/camera-limits.ts) and the E2E
  *     tests that push against it
- *   - the aisstream.io subscription: vite.config.ts in dev, and
+ *   - the AIS subscription and polls: vite.config.ts in dev, and
  *     server/api/ais.php in production, which reads the city.json files
  *     itself (ci.yml copies them next to the script)
  *   - the GTFS import (scripts/fetch-gtfs-schedule.mjs), which takes the
@@ -210,6 +210,13 @@ export interface CityAisConfig {
    * there would be inventing a duty the boat does not keep.
    */
   simulatedByMmsi: Record<string, string>
+  /**
+   * The same boats by size, [length, width] in whole metres as their AIS
+   * reports them: EuRIS gives most ships no MMSI (see ais-euris.ts), and
+   * an anonymous one of just this size in this city's box is left out.
+   * It costs the few other boats of that size their place on the map.
+   */
+  simulatedSizes: [number, number][]
 }
 
 /** The live webcams of a city (Windy), see src/lib/webcams.ts. */
@@ -509,6 +516,18 @@ export function cityFromJson(raw: unknown): City {
     }
   }
 
+  const simulatedSizes: [number, number][] = []
+  if (aisRaw.simulatedSizes !== undefined) {
+    if (!Array.isArray(aisRaw.simulatedSizes)) fail('ais.simulatedSizes', 'an array of [length, width]')
+    aisRaw.simulatedSizes.forEach((size, i) => {
+      if (!Array.isArray(size) || size.length !== 2) fail(`ais.simulatedSizes[${i}]`, '[length, width] in metres')
+      simulatedSizes.push([
+        num(size[0], `ais.simulatedSizes[${i}][0]`),
+        num(size[1], `ais.simulatedSizes[${i}][1]`),
+      ])
+    })
+  }
+
   return {
     slug,
     name: str(raw.name, 'name'),
@@ -545,7 +564,11 @@ export function cityFromJson(raw: unknown): City {
             : num(terrainRaw.waterLevelNhn, 'terrain.waterLevelNhn'),
       attribution: optionalStr(terrainRaw.attribution, 'terrain.attribution'),
     },
-    ais: { enabled: aisRaw.enabled === undefined ? true : aisRaw.enabled === true, simulatedByMmsi },
+    ais: {
+      enabled: aisRaw.enabled === undefined ? true : aisRaw.enabled === true,
+      simulatedByMmsi,
+      simulatedSizes,
+    },
     webcams: { exclude },
   }
 }

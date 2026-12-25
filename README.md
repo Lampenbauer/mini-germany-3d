@@ -35,10 +35,11 @@ a chase camera; clicking a stop opens its departure board.
 | [![Three trams and a bus at Mollstraße/Otto-Braun-Straße in Berlin](docs/screenshots/berlin-trams.jpg)](docs/screenshots/berlin-trams.jpg) | [![An S-Bahn train at Lütten Klein station in the evening, with two buses](docs/screenshots/rostock-dawn-sbahn.jpg)](docs/screenshots/rostock-dawn-sbahn.jpg) |
 | *Berlin's trams M4, M6 and M8 and the bus 200 at Mollstraße/Otto-Braun-Straße in the morning rush hour* | *The S1 to Warnemünde at Lütten Klein in the evening, with two buses of line 38 – the cabin glow and the street lamps follow the simulated clock* |
 
-**The harbour and the sky, live.** AIS positions from aisstream.io put every
-ship in the city's box on the water, as one of sixteen procedural hulls
-stretched to her reported size, clamped to the tiles' own water – inland too,
-where the river is a staircase of lock reaches. ADS-B positions from adsb.fi
+**The harbour and the sky, live.** AIS positions from Open Waters AIS and
+EuRIS put the ships in the city's box on the water, each as one of sixteen
+procedural hulls stretched to her reported size, clamped to the tiles' own
+water – inland too, where the river is a staircase of lock reaches; most of
+them stay anonymous, as EuRIS withholds their names. ADS-B positions from adsb.fi
 put every aircraft over the city in the air, at cruise as on final, banking
 and pitching as reported, landing gear out on approach. Both are recorded: a
 clock set back replays the last five days.
@@ -143,7 +144,7 @@ Tokens live in `.env` (see [.env.example](.env.example)), never in the source:
 |---|---|
 | `CESIUM_ION_TOKEN` | Google's 3D tiles via Cesium ion (asset 2275207 must be enabled in the account), read by the dev server's `/api/tiles`. Without it the map opens on the flat map. The deployed site reads its own from a repository secret, see [Deployment](#deployment) |
 | `VITE_MAPBOX_TOKEN` | The flat map's raster tiles (optional; without it the flat map is a bare globe). The styles must be classic Mapbox styles, see `src/config.ts` |
-| `AISSTREAM_KEY`, `WINDY_KEY` | The dev server's AIS and webcam proxies (optional; production reads its own key files, see [Deployment](#deployment)) |
+| `OPENWATERS_KEY`, `EURIS_TOKEN`, `WINDY_KEY` | The dev server's AIS and webcam proxies (optional; EuRIS answers without a token. Production reads its own key files, see [Deployment](#deployment)) |
 | `VITE_GTFS_RT_URL` | Overrides the realtime endpoint; an empty string disables GTFS-RT |
 | `VITE_OPERATOR_NAME`, `VITE_OPERATOR_STREET`, `VITE_OPERATOR_PLACE`, `VITE_OPERATOR_EMAIL` | The provider named in the legal and privacy notices (`src/lib/legal.ts`); placeholders without them. The deployed site takes them from the repository's secrets |
 
@@ -233,7 +234,8 @@ GTFS trip ids kept for matching the realtime feed. Lines without GTFS trips stay
   ride at (`null` where the terrain carries the lakes, as Berlin's does), the
   attribution line the state's licence asks for.
 - `ais` – whether the backdrop is on, and the MMSIs of ships the map already
-  runs from a timetable (`simulatedByMmsi`), so no crossing carries two boats.
+  runs from a timetable (`simulatedByMmsi`), so no crossing carries two boats –
+  with their sizes (`simulatedSizes`) for the source that withholds the MMSI.
 - `webcams` – Windy camera ids to leave off.
 
 **Adding a city:**
@@ -270,7 +272,7 @@ cached under `scripts/.cache/gtfs.zip`.
 | Feed | Endpoint | What happens |
 |---|---|---|
 | **GTFS-Realtime** (gtfs.de, TripUpdates) | `/api/realtime?city=…` | The >10 MB feed is fetched once a minute server-side, filtered to the city's trip ids, and polled by the browser every two minutes. Delays shift vehicles along their trips; no vehicle positions |
-| **AIS** (aisstream.io) | `/api/ais?city=…` | One WebSocket subscribed to every city's box; the production keeper listens in 45 s windows from a cron. Every fix is archived per city and UTC hour, five days kept, and replayed when the clock is set back |
+| **AIS** ([Open Waters AIS](https://openwaters.io/ais/), [EuRIS](https://www.eurisportal.eu)) | `/api/ais?city=…` | One WebSocket subscribed to every city's box, and a poll of the waterway administrations' portal every 25 s; the production keeper does both in 45 s windows from a cron. EuRIS withholds most ships' names, and a ship both know is shown once. Every fix is archived per city and UTC hour, five days kept, and replayed when the clock is set back |
 | **ADS-B** (adsb.fi open data) | `/api/aircraft?city=…` | Polled every five seconds per city; a keeper polls one circle over all cities every ten seconds from a cron and records five days. Playback 12 s behind, dead-reckoned 20 s ahead; landings come down onto the clamped runway |
 | **Weather** (Open-Meteo) | direct | Rain, cloud cover, temperature, wind and visibility on a quarter-hour grid, the last five days included, so the sky follows the simulated clock |
 | **Webcams** (Windy) | `/api/webcams?city=…` | Pictures polled every ten minutes through a proxy that keeps the key |
@@ -291,13 +293,13 @@ Markdown files and `docs/` starts no run, since neither reaches the site. Secret
 document root as the SSH login sees it, with a trailing slash – on a
 chrooted login an absolute path; one level too high, and the rsync deletes
 the archives beside it),
-`WINDY_KEY`, `CRON_KEY`, `CESIUM_ION_TOKEN`, and the provider's details for the legal notice as
+`WINDY_KEY`, `CRON_KEY`, `CESIUM_ION_TOKEN`, `OPENWATERS_KEY`, `EURIS_TOKEN`
+(optional), and the provider's details for the legal notice as
 `OPERATOR_NAME`, `OPERATOR_STREET`, `OPERATOR_PLACE` and `OPERATOR_EMAIL`. The rsync deletes what it does not carry, so everything the site
 reads or writes at run time sits *beside* the document root, never in it:
 
 ```
 websites/mini-germany-3d/            ← DEPLOY_TARGET_DIR's parent
-├── aisstream.io-api-key.txt         # read by api/ais.php
 ├── windy-api-key.txt                # fallback for api/webcams.php
 ├── ais-archive/<slug>/*.ndjson      # written by api/ais.php, five days kept
 ├── aircraft-archive/<slug>/*.ndjson # written by api/aircraft.php?record=…, five days kept
@@ -396,7 +398,9 @@ dropped, and what must not be re-litigated – are written down in
   line in the credit display
 - Air traffic: [adsb.fi](https://adsb.fi) open data – for personal,
   non-commercial use, cited with a link in the credits dialog
-- Harbour traffic: [aisstream.io](https://aisstream.io)
+- Harbour traffic: [Open Waters AIS](https://openwaters.io/ais/) – for
+  non-commercial use; API/Service Tracks incorporated from EuRIS
+  ([eurisportal.eu](https://www.eurisportal.eu))
 - Weather: [Open-Meteo](https://open-meteo.com) (CC BY 4.0)
 - Terrain heights: © [Mapterhorn](https://mapterhorn.com/attribution), built
   from © GeoBasis-DE/M-V (DGM1, CC BY 4.0) for Rostock and Schwerin, from

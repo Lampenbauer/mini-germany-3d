@@ -15,11 +15,13 @@
  * read on its own: a ship moored since the morning is placed by the
  * snapshot, not by scanning back through the night.
  *
- * Two line shapes, both JSON, one per line:
+ * Three line shapes, all JSON, one per line:
  *   [mmsi, unix ms, lat, lon, sogKn, cogDeg, headingDeg, navStatus]  a fix
  *   {"mmsi":…,"name":…,"typeCode":…,"lengthM":…,"widthM":…,"draughtM":…}
  *                                     the vessel's static data, whenever
  *                                     it changes (and once per snapshot)
+ *   {"mmsi":…,"goneAt":…}             the ship leaves the fleet: another
+ *                                     source plays her on (ais-euris.ts)
  *
  * The replay renders the same way the live fleet does: the app hands the
  * layer the fleet as of the simulated moment and that moment as its
@@ -58,6 +60,7 @@ import {
   AIS_PLAYBACK_DELAY_MS,
   AIS_UNDER_WAY_SOG_KN,
   aisStateVessels,
+  dropVessel,
   isDepartureCopy,
   isStaticCopy,
   mergeAisMessage,
@@ -120,7 +123,13 @@ export interface AisArchiveStatic {
   lastCourseDeg?: number | null
 }
 
-export type AisArchiveLine = AisArchiveFix | AisArchiveStatic
+/** From this moment (unix ms) on the ship is out of the fleet, until her next fix. */
+export interface AisArchiveGone {
+  mmsi: number
+  goneAt: number
+}
+
+export type AisArchiveLine = AisArchiveFix | AisArchiveStatic | AisArchiveGone
 
 /**
  * Whether the simulated moment is replayed from the archive rather than
@@ -235,12 +244,33 @@ export class AisArchiveWriter {
     const hourKey = archiveHourKey(nowMs)
     for (const city of this.cities) {
       if (!containsLonLat(city.box, vessel.lon, vessel.lat)) continue
-      if (this.store.has(city.slug, hourKey)) {
-        this.store.append(city.slug, hourKey, lines)
-        continue
-      }
-      this.store.prune(city.slug, archiveOldestKept(nowMs))
-      this.store.append(city.slug, hourKey, archiveSnapshot(state, nowMs, city.box))
+      if (this.store.has(city.slug, hourKey)) this.store.append(city.slug, hourKey, lines)
+      else this.open(city, hourKey, state, nowMs)
+    }
+  }
+
+  /** Begins a city's hour with its snapshot, and lets the files past the retention go. */
+  private open(city: AisArchiveCity, hourKey: string, state: AisState, nowMs: number): void {
+    this.store.prune(city.slug, archiveOldestKept(nowMs))
+    this.store.append(city.slug, hourKey, archiveSnapshot(state, nowMs, city.box))
+  }
+
+  /**
+   * Takes a ship out of the fleet (dropVessel) and says so in the hour
+   * file, or the replay would leave her standing at her last fix beside
+   * the track that goes on – at the turn of the hour as well: the hour
+   * begins without her then, but her last fix is in the one before.
+   */
+  leave(state: AisState, id: number, nowMs: number): void {
+    const vessel = state.get(id)
+    if (!vessel) return
+    const { lat, lon } = vessel
+    dropVessel(state, id, nowMs)
+    const hourKey = archiveHourKey(nowMs)
+    for (const city of this.cities) {
+      if (!containsLonLat(city.box, lon, lat)) continue
+      if (!this.store.has(city.slug, hourKey)) this.open(city, hourKey, state, nowMs)
+      this.store.append(city.slug, hourKey, `${JSON.stringify({ mmsi: id, goneAt: nowMs })}\n`)
     }
   }
 }
@@ -255,7 +285,11 @@ export function parseArchiveChunk(bytes: Uint8Array): { lines: AisArchiveLine[];
 }
 
 function isArchiveLine(line: unknown): line is AisArchiveLine {
-  return isFix(line) || isStatic(line)
+  return isFix(line) || isStatic(line) || isGone(line)
+}
+
+function isGone(line: unknown): line is AisArchiveGone {
+  return isObjectLine(line) && typeof (line as AisArchiveGone).goneAt === 'number'
 }
 
 function isFix(line: unknown): line is AisArchiveFix {
@@ -270,11 +304,15 @@ function isFix(line: unknown): line is AisArchiveFix {
 }
 
 function isStatic(line: unknown): line is AisArchiveStatic {
+  return isObjectLine(line) && !('goneAt' in line)
+}
+
+function isObjectLine(line: unknown): line is { mmsi: number } {
   return (
     typeof line === 'object' &&
     line !== null &&
     !Array.isArray(line) &&
-    typeof (line as AisArchiveStatic).mmsi === 'number'
+    typeof (line as { mmsi?: unknown }).mmsi === 'number'
   )
 }
 
@@ -282,6 +320,8 @@ interface ReplayVessel {
   static: AisArchiveStatic | null
   /** Sorted by time, no two at the same instant. */
   fixes: AisArchiveFix[]
+  /** When she left the fleet, each time (AisArchiveGone). */
+  goneAt: number[]
 }
 
 /**
@@ -317,11 +357,12 @@ export class AisReplay {
       const mmsi = Array.isArray(line) ? line[0] : line.mmsi
       let vessel = this.vessels.get(mmsi)
       if (!vessel) {
-        vessel = { static: null, fixes: [] }
+        vessel = { static: null, fixes: [], goneAt: [] }
         this.vessels.set(mmsi, vessel)
       }
       if (!Array.isArray(line)) {
-        vessel.static = line
+        if ('goneAt' in line) vessel.goneAt.push(line.goneAt)
+        else vessel.static = line
         continue
       }
       const fixes = vessel.fixes
@@ -356,6 +397,7 @@ export class AisReplay {
       const fixes = vessel.fixes
       const at = lastFixAtOrBefore(fixes, atMs)
       if (at < 0 || atMs - fixes[at][1] > AIS_EXPIRE_MS) continue
+      if (vessel.goneAt.some((goneMs) => goneMs <= atMs && goneMs >= fixes[at][1])) continue
       let from = Math.max(0, lastFixAtOrBefore(fixes, renderMs))
       while (
         from > 0 &&

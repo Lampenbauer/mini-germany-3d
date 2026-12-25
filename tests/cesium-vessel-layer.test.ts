@@ -164,6 +164,38 @@ describe('VesselLayer', () => {
     expect(h.record(211222290)!.labelText).toBe('DENEB')
   })
 
+  it('puts no plate on an anonymous ship, whatever the switches say', () => {
+    const { layer, record } = harness()
+    layer.sync([vessel({ mmsi: 746886, name: '' })], NOW)
+    const shown = () => (record(746886)!.labelEntity as unknown as { show: boolean }).show
+    expect(shown()).toBe(false)
+    layer.setLabelsVisible(false)
+    layer.setLabelsVisible(true)
+    layer.setVisible(false)
+    layer.setVisible(true)
+    layer.sync([vessel({ mmsi: 746886, name: '' })], NOW + 100)
+    expect(shown()).toBe(false)
+  })
+
+  it('cites both sources while a ship is on the map', () => {
+    const { layer } = harness()
+    const creditDisplay = {
+      addStaticCredit: vi.fn<(credit: { html: string }) => void>(),
+      removeStaticCredit: vi.fn(),
+    }
+    ;(layer as unknown as { viewer: { creditDisplay: unknown } }).viewer.creditDisplay = creditDisplay
+    layer.sync([], NOW)
+    expect(creditDisplay.addStaticCredit).not.toHaveBeenCalled()
+    layer.sync([vessel()], NOW)
+    layer.sync([vessel()], NOW + 100)
+    expect(creditDisplay.addStaticCredit).toHaveBeenCalledTimes(1)
+    const html = creditDisplay.addStaticCredit.mock.lastCall?.[0].html ?? ''
+    expect(html).toContain('Open Waters AIS')
+    expect(html.replace(/<[^>]*>/g, '')).toContain('API/Service Tracks incorporated from EuRIS (eurisportal.eu)')
+    layer.sync([], NOW + 200)
+    expect(creditDisplay.removeStaticCredit).toHaveBeenCalledTimes(1)
+  })
+
   it('plays a moving vessel back along its track, four minutes behind', () => {
     const h = harness()
     h.layer.sync([vessel({ track: underWayTrack() })], NOW)

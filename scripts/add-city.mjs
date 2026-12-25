@@ -242,7 +242,7 @@ async function main() {
     gtfs: { nameStrip: (options.name ?? name ?? slug).toLowerCase(), trainBranches: [] },
     fleet: {},
     terrain: { zoom: 15, geoidOffsetFallback: 40, waterLevelNhn: 0 },
-    ais: { enabled: true, simulatedByMmsi: {} },
+    ais: { enabled: true, simulatedByMmsi: {}, simulatedSizes: [] },
   }
   writeFileSync(file, JSON.stringify(city, null, 2) + '\n', 'utf8')
   console.log(`\n✅ Wrote ${file}`)

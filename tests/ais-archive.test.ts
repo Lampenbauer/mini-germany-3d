@@ -199,6 +199,23 @@ describe('AisArchiveWriter', () => {
     expect([...files.keys()].sort()).toEqual(['rostock/2027-01-15T10', 'rostock/2027-01-20T10'])
   })
 
+  it('writes down a ship that leaves, and begins the hour for it where she is the first news', () => {
+    const { store, lines } = memoryStore()
+    const writer = new AisArchiveWriter(store, [ROSTOCK, KIEL])
+    const state: AisState = new Map()
+    writer.record(state, positionReport(746886, 54.1, 12.1), NOW)
+    writer.record(state, positionReport(746887, 54.1, 12.1), NOW)
+    writer.leave(state, 746886, NOW + 300_000)
+    expect(lines('rostock', archiveHourKey(NOW)).at(-1)).toEqual({ mmsi: 746886, goneAt: NOW + 300_000 })
+    expect([...state.keys()]).toEqual([746887])
+    const next = NOW + AIS_ARCHIVE_HOUR_MS
+    writer.record(state, positionReport(746888, 54.1, 12.1), next - 1000)
+    writer.leave(state, 746887, next)
+    const opened = lines('rostock', archiveHourKey(next))
+    expect(opened.map((line) => (Array.isArray(line) ? line[0] : line.mmsi))).toEqual([746888, 746888, 746887])
+    expect(lines('kiel', archiveHourKey(next))).toEqual([])
+  })
+
   it('snapshots only the ships inside the box, sorted by MMSI', () => {
     const state: AisState = new Map()
     const writer = new AisArchiveWriter(memoryStore().store, [])
@@ -293,6 +310,14 @@ describe('AisReplay', () => {
     expect(replay.vesselsAt(NOW)).toHaveLength(1)
     expect(replay.vesselsAt(NOW + 60_000 + 30 * 60_000)).toHaveLength(1)
     expect(replay.vesselsAt(NOW + 60_000 + 30 * 60_000 + 1)).toEqual([])
+  })
+
+  it('lets a ship go where another source plays her on, until she is heard again', () => {
+    const replay = new AisReplay()
+    replay.add([fix(1, NOW), { mmsi: 1, goneAt: NOW + 250_000 }, fix(1, NOW + 600_000)])
+    expect(replay.vesselsAt(NOW + 249_999)).toHaveLength(1)
+    expect(replay.vesselsAt(NOW + 250_000)).toEqual([])
+    expect(replay.vesselsAt(NOW + 600_000)).toHaveLength(1)
   })
 
   it('reads the course a ship came in on off her fixes, and off the snapshot where they are all at rest', () => {

@@ -57,6 +57,17 @@ function show(v: AisVessel, props: Partial<Parameters<typeof VesselCard>[0]> = {
 }
 
 describe('VesselCard', () => {
+  it('says of an anonymous ship that she is one and why, not EuRIS’s number', () => {
+    show(vessel({ mmsi: 746886, name: '', typeCode: 0, draughtM: null }))
+    expect(screen.getByTestId('vessel-name')).toHaveTextContent('Anonymous ship')
+    expect(screen.getByTestId('vessel-anonymous')).toHaveTextContent('EuRIS')
+    expect(screen.getByTestId('vessel-card')).not.toHaveTextContent('746886')
+    for (const id of ['vessel-mmsi', 'vessel-type', 'vessel-draught']) {
+      expect(screen.queryByTestId(id)).toBeNull()
+    }
+    expect(screen.getByTestId('vessel-dimensions')).toHaveTextContent('52 × 12 m')
+  })
+
   it('shows what the ship reports about herself', () => {
     show(vessel())
     expect(screen.getByTestId('vessel-name')).toHaveTextContent('DENEB')

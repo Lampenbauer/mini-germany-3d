@@ -22,7 +22,7 @@ if grep -qE '(\.(ts|tsx|mts)|tsconfig[^/]*\.json)$' <<<"$changed"; then
   }
 fi
 # What the parity scripts import, directly or through the modules they test
-if grep -qE '^(server/api/|scripts/test-|src/cities/definitions\.ts|src/lib/(ais-|aircraft-|archive-|rt-extract|track-curve|city\.ts))' <<<"$changed"; then
+if grep -qE '^(server/api/|scripts/(test-|lib/euris-scene)|src/cities/definitions\.ts|src/lib/(ais-|aircraft-|archive-|rt-extract|track-curve|city\.ts))' <<<"$changed"; then
   for s in php-parser ais-parity ais-state ais-archive-parity aircraft-parity aircraft-archive-parity tiles-limit; do
     out=$(node "scripts/test-$s.mjs" 2>&1) || {
       printf 'scripts/test-%s.mjs failed – a PHP twin and its TypeScript original disagree, or tiles.php lost its limits:\n%s\n' "$s" "$out" | tail -40 >&2

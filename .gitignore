@@ -19,8 +19,9 @@ e2e/.cache/
 # Data pipeline downloads
 scripts/.cache/
 
-# aisstream.io API key for local ais.php tests (see server/api/ais.php)
-server/api/ais-key.txt
+# Open Waters AIS key and EuRIS token for local ais.php tests (see server/api/ais.php)
+server/api/openwaters-key.txt
+server/api/euris-token.txt
 # Windy API key for local webcams.php tests (see server/api/webcams.php)
 server/api/webcams-key.txt
 # Keeper cron key for local ais.php/aircraft.php tests (see either script)

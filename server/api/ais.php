@@ -1,16 +1,23 @@
 <?php
 /**
- * AIS vessel positions for the map, from aisstream.io – on shared
- * hosting, which cannot hold a WebSocket open permanently. Every refresh
- * therefore opens the stream for a short listen window, merges what it
- * heard into a persistent state file, and closes again. What that costs
- * is set by the source, not by AIS on-air: aisstream aggregates, and a
- * ship under way arrives on a 30 s grid, mostly every 60 s (measured
- * on a permanently open socket – a 15 kn ship therefore jumps
- * ~450 m between fixes no matter what we do). Every window we are NOT
- * listening multiplies that interval, so the duty cycle is the one knob
- * that matters. Moored ships trickle in over the first windows –
- * harmless, their last position is still exactly where they are.
+ * AIS vessel positions for the map, from two sources that between them
+ * hear the harbours one used to (aisstream.io, until it closed on
+ * 31 December 2026):
+ *
+ *   - Open Waters AIS (openwaters.io), a WebSocket in aisstream's own
+ *     shape: ships with their names, where a volunteer has a receiver –
+ *     Rostock, Berlin, part of Hamburg. Shared hosting cannot hold a
+ *     socket open, so every refresh opens the stream for a short listen
+ *     window, merges what it heard into a persistent state file, and
+ *     closes again; every window we are NOT listening is a gap, so the
+ *     duty cycle is the one knob that matters.
+ *   - EuRIS (eurisportal.eu), the waterway administrations' portal,
+ *     polled over HTTP during the same window: nearly every ship from
+ *     Cologne to Kiel, about every 30 s, most without a name.
+ *
+ * Either works without the other. What EuRIS sends is brought into the
+ * stream's shape and a ship both have is shown once – see
+ * src/lib/ais-euris.ts.
  *
  * Response (also served while a refresh is still pending):
  *   { "timestamp": <unix ms of the state>, "vessels": [ { mmsi, name,
@@ -24,8 +31,8 @@
  * The browser is always answered from the state file. When it has gone
  * stale, the request that noticed responds first (stale beats waiting
  * 12 s) and runs the listen window after fastcgi_finish_request. A lock
- * keeps concurrent listeners to one – which also respects aisstream's
- * 3-connections-per-account limit.
+ * keeps concurrent listeners to one – which also respects Open Waters'
+ * two streams per token.
  *
  * The keeper cron calls this endpoint every minute with ?listen=45
  * (capped) and is treated differently in two ways: its window runs no
@@ -35,18 +42,19 @@
  * configured (mg3d_ais_cron_key) the cron adds &key=… and a ?listen=
  * without it is answered 403.
  *
- * API key (never in the repo): first hit of
- *   - environment variable AISSTREAM_KEY
- *   - ais-key.txt next to this script (local tests)
- *   - aisstream.io-api-key.txt two levels up – above the docroot, where the
- *     rsync --delete deploy (ci.yml) can never touch it
+ * Keys (never in the repo), each the first hit of
+ *   - the environment variable OPENWATERS_KEY / EURIS_TOKEN
+ *   - openwaters-key.txt / euris-token.txt next to this script, written
+ *     there by the deploy from the repository's secrets (ci.yml)
+ * Without the first there is no stream, and the ships are EuRIS's alone;
+ * EuRIS answers without a token as well, at the limit of an address the
+ * hosting shares with other sites (100 requests a minute).
  *
  * Bounding boxes: every city's cities/<slug>/city.json next to this
  * script – the definitions the whole project shares (src/cities/, see
  * src/lib/city.ts), copied here by the deploy – or, in a repository
  * checkout, the src/cities folders two levels up. ONE subscription
- * carries every city's box (aisstream allows three connections per
- * account); a request answers for the city it names (?city=<slug>,
+ * carries every city's box (a token has two streams); a request answers for the city it names (?city=<slug>,
  * default rostock) with the vessels inside that city's box.
  *   php ais.php --bbox
  * prints the boxes the script subscribes with; scripts/test-ais-parity.mjs
@@ -57,7 +65,7 @@
  * replays a captured message file (JSON array) at a fixed clock and
  * prints the state JSON. scripts/test-ais-parity.mjs compares this
  * against ais-extract.ts – both implementations must agree on every
- * vessel.
+ * vessel. --selftest-euris polls.json does it for EuRIS's answers.
  */
 
 declare(strict_types=1);
@@ -66,8 +74,28 @@ declare(strict_types=1);
 // would otherwise inflate every coordinate to 48 digits.
 ini_set('serialize_precision', '-1');
 
-const MG3D_AIS_HOST = 'stream.aisstream.io';
+const MG3D_AIS_HOST = 'ais.openwaters.io';
 const MG3D_AIS_PATH = '/v0/stream';
+/** EuRIS – mirrors of the constants in src/lib/ais-euris.ts. */
+const MG3D_EURIS_URL = 'https://www.eurisportal.eu/api/v3/tracks/bounding-box';
+const MG3D_EURIS_PAGE_SIZE = 100;
+const MG3D_EURIS_MAX_PAGES = 12;
+const MG3D_EURIS_BOX_PADDING_DEG = 0.2;
+const MG3D_EURIS_POLL_INTERVAL_MS = 25_000;
+const MG3D_EURIS_TWIN_RADIUS_M = 60;
+const MG3D_EURIS_TWIN_PART_M = 200;
+const MG3D_EURIS_TWIN_LENGTH_M = 3;
+const MG3D_EURIS_TWIN_SILENCE_MS = 150_000;
+const MG3D_EURIS_TWIN_END_MS = 5_000;
+/**
+ * How many pages are fetched at a time: one after the other the round's
+ * nineteen took eleven seconds, a page being most of one to make.
+ */
+const MG3D_EURIS_CONNECTIONS = 4;
+/** Past this a round ends with what it has. */
+const MG3D_EURIS_ROUND_MAX_SECONDS = 12.0;
+/** The lowest number an MMSI can be; below it are EuRIS's own. Mirror of FIRST_MMSI. */
+const MG3D_AIS_FIRST_MMSI = 100_000_000;
 /** Where cities/<slug>/city.json is looked for, in order (see the header). */
 const MG3D_AIS_CITY_DIRS = [
     __DIR__ . '/cities',
@@ -106,6 +134,8 @@ const MG3D_AIS_EXPIRE_MS = 30 * 60_000;
  *  dimensions, learned only every 6 minutes) must outlive a ferry's
  *  round trip to Gedser. Mirror of ais-extract.ts. */
 const MG3D_AIS_STATIC_KEEP_MS = 48 * 3600_000;
+/** How far behind the clock the app plays the fleet. Mirror of ais-extract.ts. */
+const MG3D_AIS_PLAYBACK_DELAY_MS = 240_000;
 /** Track points older than this are pruned. Mirror of ais-extract.ts. */
 const MG3D_AIS_TRACK_KEEP_MS = 10 * 60_000;
 /** Hard cap per vessel – a runaway-transmitter backstop. */
@@ -183,12 +213,7 @@ function mg3d_ais_default_vessel(int $mmsi): array
 }
 
 /**
- * Folds one raw aisstream message into the state (mmsi → vessel record).
- * Field-for-field port of mergeAisMessage in src/lib/ais-extract.ts – any
- * behavioral change must land in both, the parity test insists.
- */
-/**
- * The time aisstream stamps a message with ("2026-08-27 11:15:39.673431615
+ * The time the stream stamps a message with ("2026-08-27 11:15:39.673431615
  * +0000 UTC"), as unix ms; null for anything else. Mirror of
  * aisMessageTimeMs in src/lib/ais-extract.ts.
  */
@@ -205,10 +230,12 @@ function mg3d_ais_message_time($timeUtc): ?int
 
 /**
  * When a fix was made: the message's own time within the window of the
- * keeper's clock, the keeper's clock otherwise (mirror of aisFixTimeMs).
+ * keeper's clock, the keeper's clock otherwise – and what a polled
+ * source says it is (mirror of aisFixTimeMs).
  */
 function mg3d_ais_fix_time(array $raw, int $nowMs): int
 {
+    if (is_int($raw['PositionAt'] ?? null)) return $raw['PositionAt'];
     $stamped = mg3d_ais_message_time($raw['MetaData']['time_utc'] ?? null);
     if ($stamped === null) return $nowMs;
     if ($stamped > $nowMs + MG3D_AIS_MESSAGE_TIME_AHEAD_MS) return $nowMs;
@@ -216,6 +243,11 @@ function mg3d_ais_fix_time(array $raw, int $nowMs): int
     return $stamped;
 }
 
+/**
+ * Folds one raw message into the state (mmsi → vessel record).
+ * Field-for-field port of mergeAisMessage in src/lib/ais-extract.ts – any
+ * behavioral change must land in both, the parity test insists.
+ */
 function mg3d_ais_merge(array &$state, array $raw, int $nowMs): void
 {
     $meta = $raw['MetaData'] ?? null;
@@ -305,6 +337,18 @@ function mg3d_ais_vessels(array &$state, int $nowMs): array
     }
     ksort($fresh);
     return array_values($fresh);
+}
+
+/** Takes a ship out of the fleet before her fixes expire. Mirror of dropVessel. */
+function mg3d_ais_drop(array &$state, int $id, int $nowMs): void
+{
+    if (!isset($state[$id])) return;
+    if ($id < MG3D_AIS_FIRST_MMSI) {
+        unset($state[$id]);
+        return;
+    }
+    $state[$id]['positionAt'] = min($state[$id]['positionAt'], $nowMs - MG3D_AIS_EXPIRE_MS - 1);
+    $state[$id]['track'] = [];
 }
 
 // ---------------------------------------------------------------------------
@@ -398,6 +442,7 @@ function mg3d_ais_cities(): array
                 'south' => (float) $box['south'],
                 'east' => (float) $box['east'],
                 'north' => (float) $box['north'],
+                'simulatedSizes' => is_array($ais['simulatedSizes'] ?? null) ? $ais['simulatedSizes'] : [],
             ];
         }
         return $cities;
@@ -407,7 +452,7 @@ function mg3d_ais_cities(): array
 }
 
 /**
- * Every city's box as aisstream wants it ([[lat, lon] SW, [lat, lon] NE]
+ * Every city's box as the stream wants it ([[lat, lon] SW, [lat, lon] NE]
  * each), in city order – null when there is none to subscribe with.
  */
 function mg3d_ais_bboxes(): ?array
@@ -573,17 +618,37 @@ function mg3d_ais_archive_record(array &$state, array $raw, int $nowMs, array $c
     foreach ($cities as $slug => $box) {
         if (!mg3d_ais_inside($box, $vessel['lat'], $vessel['lon'])) continue;
         $file = mg3d_ais_archive_file($dir, $slug, $hourKey);
-        if (is_file($file)) {
-            @file_put_contents($file, $lines, FILE_APPEND | LOCK_EX);
-            continue;
-        }
-        $cityDir = dirname($file);
-        if (!is_dir($cityDir) && !@mkdir($cityDir, 0755, true)) continue;
-        mg3d_ais_archive_prune(
-            $cityDir,
-            mg3d_ais_archive_hour_key($nowMs - MG3D_AIS_ARCHIVE_KEEP_HOURS * 3600_000)
-        );
-        @file_put_contents($file, mg3d_ais_archive_snapshot($state, $nowMs, $box), FILE_APPEND | LOCK_EX);
+        if (is_file($file)) @file_put_contents($file, $lines, FILE_APPEND | LOCK_EX);
+        else mg3d_ais_archive_open($file, $state, $nowMs, $box);
+    }
+}
+
+/** Begins a city's hour with its snapshot, and lets the files past the retention go. */
+function mg3d_ais_archive_open(string $file, array &$state, int $nowMs, array $box): void
+{
+    $cityDir = dirname($file);
+    if (!is_dir($cityDir) && !@mkdir($cityDir, 0755, true)) return;
+    mg3d_ais_archive_prune(
+        $cityDir,
+        mg3d_ais_archive_hour_key($nowMs - MG3D_AIS_ARCHIVE_KEEP_HOURS * 3600_000)
+    );
+    @file_put_contents($file, mg3d_ais_archive_snapshot($state, $nowMs, $box), FILE_APPEND | LOCK_EX);
+}
+
+/**
+ * Takes a ship out of the fleet and says so in the hour file. The twin of
+ * AisArchiveWriter.leave in src/lib/ais-archive.ts.
+ */
+function mg3d_ais_archive_leave(array &$state, int $id, int $nowMs, array $cities, string $dir): void
+{
+    $vessel = $state[$id] ?? null;
+    if ($vessel === null) return;
+    mg3d_ais_drop($state, $id, $nowMs);
+    foreach ($cities as $slug => $box) {
+        $file = mg3d_ais_archive_file($dir, $slug, mg3d_ais_archive_hour_key($nowMs));
+        if (!mg3d_ais_inside($box, $vessel['lat'], $vessel['lon'])) continue;
+        if (!is_file($file)) mg3d_ais_archive_open($file, $state, $nowMs, $box);
+        @file_put_contents($file, json_encode(['mmsi' => $id, 'goneAt' => $nowMs]) . "\n", FILE_APPEND | LOCK_EX);
     }
 }
 
@@ -624,10 +689,310 @@ function mg3d_ais_archive_serve(?string $dir, string $slug, string $hourKey, int
     if ($out !== false) fclose($out);
 }
 
+// ---------------------------------------------------------------------------
+// EuRIS – the PHP twin of src/lib/ais-euris.ts, where the reasons are
+// ---------------------------------------------------------------------------
+
+/** The page of a city's box, and the margin round it, that starts at the $skip-th ship. */
+function mg3d_euris_page_url(array $box, int $skip): string
+{
+    $edge = fn(float $deg): float => round($deg, 4);
+    return MG3D_EURIS_URL
+        . '?minLat=' . $edge($box['south'] - MG3D_EURIS_BOX_PADDING_DEG)
+        . '&minLon=' . $edge($box['west'] - MG3D_EURIS_BOX_PADDING_DEG)
+        . '&maxLat=' . $edge($box['north'] + MG3D_EURIS_BOX_PADDING_DEG)
+        . '&maxLon=' . $edge($box['east'] + MG3D_EURIS_BOX_PADDING_DEG)
+        . '&pageSize=' . MG3D_EURIS_PAGE_SIZE . '&skip=' . $skip;
+}
+
+/** "2026-12-25T08:19:23.9491321+00:00" as unix ms; null for anything else. */
+function mg3d_euris_time($value): ?int
+{
+    if (!is_string($value)) return null;
+    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:Z|\+00:00)$/', $value, $m)) {
+        return null;
+    }
+    $seconds = gmmktime((int) $m[4], (int) $m[5], (int) $m[6], (int) $m[2], (int) $m[3], (int) $m[1]);
+    $ms = isset($m[7]) ? (int) substr($m[7] . '00', 0, 3) : 0;
+    return $seconds * 1000 + $ms;
+}
+
+/** A positive number, 0 for everything else. */
+function mg3d_euris_num($value): float
+{
+    return (is_int($value) || is_float($value)) && $value > 0 ? (float) $value : 0.0;
+}
+
+/**
+ * One track as an AIS message, or null where it says nothing usable.
+ * speedGround is in knots, whatever EuRIS's documentation says (km/h) –
+ * measured, see eurisMessage.
+ */
+function mg3d_euris_message(array $track): ?array
+{
+    $measuredAt = mg3d_euris_time($track['positionMeasuredAt'] ?? null);
+    $lat = $track['lat'] ?? null;
+    $lon = $track['lon'] ?? null;
+    if ($measuredAt === null || !(is_int($lat) || is_float($lat)) || !(is_int($lon) || is_float($lon))) return null;
+    if (($track['isLost'] ?? null) === true || abs($lat) > 90) return null;
+    $mmsi = is_int($track['mmsi'] ?? null) ? $track['mmsi'] : 0;
+    $named = $mmsi >= MG3D_AIS_FIRST_MMSI;
+    $trackId = $track['trackId'] ?? '';
+    $id = $named ? $mmsi : (is_string($trackId) && preg_match('/^\d{1,8}$/D', $trackId) ? (int) $trackId : 0);
+    if ($id <= 0) return null;
+
+    $length = mg3d_euris_num($track['dimensionA'] ?? null) + mg3d_euris_num($track['dimensionB'] ?? null);
+    if ($length <= 0) $length = mg3d_euris_num($track['length'] ?? null);
+    $width = mg3d_euris_num($track['dimensionC'] ?? null) + mg3d_euris_num($track['dimensionD'] ?? null);
+    if ($width <= 0) $width = mg3d_euris_num($track['beam'] ?? null);
+    $name = $named ? (string) ($track['name'] ?? '') : '';
+    $sog = $track['speedGround'] ?? null;
+    $cog = $track['courseGround'] ?? null;
+    $report = [
+        'Latitude' => $lat,
+        'Longitude' => $lon,
+        'Sog' => (is_int($sog) || is_float($sog)) && $sog >= 0 ? $sog : 102.3,
+        'Cog' => (is_int($cog) || is_float($cog)) && $cog >= 0 ? $cog : 360,
+        'TrueHeading' => 511,
+    ];
+    $status = $track['navigationalStatus'] ?? null;
+    if (is_int($status) && $status >= 0 && $status <= 15) $report['NavigationalStatus'] = $status;
+    return [
+        'PositionAt' => $measuredAt,
+        'MessageType' => 'EurisTrack',
+        'MetaData' => ['MMSI' => $id, 'ShipName' => $name, 'latitude' => $lat, 'longitude' => $lon],
+        'Message' => [
+            'PositionReport' => $report,
+            'ShipStaticData' => [
+                'Name' => $name,
+                'Type' => (int) mg3d_euris_num($track['aisShipType'] ?? null),
+                'Dimension' => ['A' => $length, 'C' => $width],
+            ],
+        ],
+    ];
+}
+
+/** Where a ship was at a moment, off her own fixes, as [lat, lon]; null where it would be a guess. */
+function mg3d_euris_position_at(array $track, int $atMs): ?array
+{
+    if ($track === []) return null;
+    $end = fn(array $p): ?array => abs($p[0] - $atMs) <= MG3D_EURIS_TWIN_END_MS
+        || ($p[3] !== null && $p[3] < MG3D_AIS_UNDER_WAY_SOG_KN) ? [$p[1], $p[2]] : null;
+    $last = $track[count($track) - 1];
+    if ($atMs <= $track[0][0]) return $end($track[0]);
+    if ($atMs >= $last[0]) return $end($last);
+    $i = 0;
+    while ($track[$i + 1][0] <= $atMs) $i++;
+    $a = $track[$i];
+    $b = $track[$i + 1];
+    $u = ($atMs - $a[0]) / ($b[0] - $a[0]);
+    return [$a[1] + ($b[1] - $a[1]) * $u, $a[2] + ($b[2] - $a[2]) * $u];
+}
+
+/** Metres between two [lat, lon]. */
+function mg3d_euris_apart(array $a, array $b): float
+{
+    $northM = ($b[0] - $a[0]) * 111320;
+    $eastM = ($b[1] - $a[1]) * 111320 * cos($a[0] * M_PI / 180);
+    return sqrt($northM * $northM + $eastM * $eastM);
+}
+
+/** A record's track; one written before tracks existed, or pruned bare, is her last fix. */
+function mg3d_euris_fixes(array $vessel): array
+{
+    return $vessel['track'] !== [] ? $vessel['track'] : [[$vessel['positionAt'], $vessel['lat'], $vessel['lon'],
+        $vessel['sogKn'], $vessel['cogDeg'], $vessel['headingDeg']]];
+}
+
+/**
+ * Takes one round of EuRIS's answers: hands every fix that is news to
+ * $take, and to $leave every ship that is to go from the fleet. Step for
+ * step the twin of takeEurisTracks, which says what is left out and why.
+ * $twins is trackId → [mmsi, left].
+ */
+function mg3d_euris_take(
+    array &$state,
+    array &$twins,
+    array $tracks,
+    array $cities,
+    int $nowMs,
+    callable $take,
+    callable $leave
+): void {
+    $fixes = [];
+    foreach ($tracks as $track) {
+        $raw = is_array($track) ? mg3d_euris_message($track) : null;
+        if ($raw === null) continue;
+        $id = $raw['MetaData']['MMSI'];
+        $at = $raw['PositionAt'];
+        $lat = $raw['MetaData']['latitude'];
+        $lon = $raw['MetaData']['longitude'];
+        if ($at < $nowMs - MG3D_AIS_EXPIRE_MS || $at > $nowMs + MG3D_AIS_MESSAGE_TIME_AHEAD_MS) continue;
+        $around = array_filter($cities, fn(array $city): bool => mg3d_ais_inside($city, $lat, $lon));
+        if ($around === []) continue;
+        if (isset($fixes[$id]) && $fixes[$id]['at'] >= $at) continue;
+        $lengthM = $raw['Message']['ShipStaticData']['Dimension']['A'];
+        $widthM = $raw['Message']['ShipStaticData']['Dimension']['C'];
+        if ($id < MG3D_AIS_FIRST_MMSI) {
+            foreach ($around as $city) {
+                foreach ($city['simulatedSizes'] ?? [] as [$l, $w]) {
+                    if ((float) $l === $lengthM && (float) $w === $widthM) continue 3;
+                }
+            }
+        }
+        $fixes[$id] = ['id' => $id, 'raw' => $raw, 'at' => $at, 'lat' => $lat, 'lon' => $lon,
+            'sogKn' => $raw['Message']['PositionReport']['Sog'], 'lengthM' => $lengthM];
+    }
+
+    // The pairs there are: does each still hold?
+    $held = [];
+    $taken = [];
+    foreach (array_keys($twins) as $id) {
+        $fix = $fixes[$id] ?? null;
+        [$mmsi, $left] = $twins[$id];
+        $named = $state[$mmsi] ?? null;
+        if ($named === null || $nowMs - $named['positionAt'] > MG3D_AIS_EXPIRE_MS) {
+            unset($twins[$id]);
+            continue;
+        }
+        if ($fix !== null) {
+            $there = mg3d_euris_position_at(mg3d_euris_fixes($named), $fix['at']);
+            $silent = $fix['at'] - $named['positionAt'] > MG3D_EURIS_TWIN_SILENCE_MS;
+            $together = $there !== null
+                ? mg3d_euris_apart($there, [$fix['lat'], $fix['lon']]) <= MG3D_EURIS_TWIN_PART_M
+                : !$silent;
+            if (!$together && !$silent) {
+                unset($twins[$id]);
+                continue;
+            }
+            $left = !$together;
+        } elseif ($nowMs - $named['positionAt'] <= MG3D_EURIS_TWIN_SILENCE_MS) {
+            $left = false;
+        }
+        $twins[$id] = [$mmsi, $left];
+        $taken[$mmsi] = true;
+        if (!$left) $held[$id] = true;
+        $quiet = $left ? $named : ($state[$id] ?? null);
+        if ($quiet === null || $nowMs - $quiet['positionAt'] <= MG3D_AIS_PLAYBACK_DELAY_MS) continue;
+        $leave($quiet['mmsi']);
+        if ($left) unset($twins[$id]);
+    }
+
+    // New pairs, the nearest first
+    $namedShips = [];
+    foreach ($state as $mmsi => $vessel) {
+        if ($mmsi < MG3D_AIS_FIRST_MMSI || isset($taken[$mmsi])) continue;
+        if ($nowMs - $vessel['positionAt'] <= MG3D_AIS_EXPIRE_MS) $namedShips[] = $vessel;
+    }
+    $pairs = [];
+    foreach ($fixes as $id => $fix) {
+        if ($id >= MG3D_AIS_FIRST_MMSI || isset($twins[$id])) continue;
+        $own = [];
+        if (isset($state[$id])) {
+            foreach (mg3d_euris_fixes($state[$id]) as $p) {
+                if ($p[0] < $fix['at']) $own[] = $p;
+            }
+        }
+        $own[] = [$fix['at'], $fix['lat'], $fix['lon'], $fix['sogKn'], null, null];
+        foreach ($namedShips as $vessel) {
+            if (abs($vessel['lat'] - $fix['lat']) > 0.02 || abs($vessel['lon'] - $fix['lon']) > 0.035) continue;
+            if ($fix['lengthM'] > 0 && $vessel['lengthM'] !== null
+                && abs($fix['lengthM'] - $vessel['lengthM']) > MG3D_EURIS_TWIN_LENGTH_M) continue;
+            $both = min($fix['at'], $vessel['positionAt']);
+            $a = mg3d_euris_position_at($own, $both);
+            $b = mg3d_euris_position_at(mg3d_euris_fixes($vessel), $both);
+            if ($a === null || $b === null) continue;
+            $meters = mg3d_euris_apart($a, $b);
+            if ($meters <= MG3D_EURIS_TWIN_RADIUS_M) $pairs[] = [$meters, $id, $vessel['mmsi']];
+        }
+    }
+    sort($pairs);
+    foreach ($pairs as [, $id, $mmsi]) {
+        if (isset($twins[$id]) || isset($taken[$mmsi])) continue;
+        $twins[$id] = [$mmsi, false];
+        $taken[$mmsi] = true;
+        $held[$id] = true;
+    }
+
+    foreach ($fixes as $id => $fix) {
+        if (isset($held[$id])) continue;
+        if (isset($state[$id]) && $state[$id]['positionAt'] >= $fix['at']) continue;
+        $take($fix['raw']);
+    }
+}
+
+/**
+ * Every ship EuRIS has in and around the cities' boxes, or null when not
+ * one page came back. The first page of every city goes out in one go and
+ * says how many more there are, which go out in a second. A page that
+ * fails is left out of the round, its ships have their next fix a round
+ * later.
+ */
+function mg3d_euris_fetch(array $cities, string $token, float $deadline): ?array
+{
+    $first = [];
+    foreach ($cities as $slug => $box) $first["$slug 1"] = mg3d_euris_page_url($box, 0);
+    $pages = mg3d_euris_pages($first, $token, $deadline);
+    $more = [];
+    foreach ($cities as $slug => $box) {
+        $count = (int) ($pages["$slug 1"]['count'] ?? 0);
+        $last = min(MG3D_EURIS_MAX_PAGES, (int) ceil($count / MG3D_EURIS_PAGE_SIZE));
+        for ($page = 2; $page <= $last; $page++) {
+            $more["$slug $page"] = mg3d_euris_page_url($box, ($page - 1) * MG3D_EURIS_PAGE_SIZE);
+        }
+    }
+    $pages += mg3d_euris_pages($more, $token, $deadline);
+    return $pages === [] ? null : array_merge(...array_column($pages, 'items'));
+}
+
+/** Fetches pages side by side; answers name → page for those that came back whole. */
+function mg3d_euris_pages(array $urls, string $token, float $deadline): array
+{
+    $left = $deadline - microtime(true);
+    if ($urls === [] || $left < 1) return [];
+    $headers = ['Accept: application/json', 'User-Agent: mini-germany-3d (https://minigermany3d.com)'];
+    if ($token !== '') $headers[] = 'Authorization: Bearer ' . $token;
+    $multi = curl_multi_init();
+    // The others wait their turn, and their timeout runs meanwhile
+    curl_multi_setopt($multi, CURLMOPT_MAX_TOTAL_CONNECTIONS, MG3D_EURIS_CONNECTIONS);
+    curl_multi_setopt($multi, CURLMOPT_PIPELINING, CURLPIPE_NOTHING);
+    $handles = [];
+    foreach ($urls as $name => $url) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT_MS => (int) ($left * 1000),
+            CURLOPT_ENCODING => '',
+            CURLOPT_HTTPHEADER => $headers,
+        ]);
+        curl_multi_add_handle($multi, $ch);
+        $handles[$name] = $ch;
+    }
+    do {
+        $status = curl_multi_exec($multi, $running);
+        if ($running) curl_multi_select($multi, 0.5);
+    } while ($running && $status === CURLM_OK && microtime(true) < $deadline);
+    $pages = [];
+    foreach ($handles as $name => $ch) {
+        $code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        $body = $code === 200 ? json_decode((string) curl_multi_getcontent($ch), true) : null;
+        if (is_array($body['items'] ?? null)) $pages[$name] = $body;
+        else error_log("ais.php: EuRIS answered HTTP $code for page $name " . curl_error($ch));
+        curl_multi_remove_handle($multi, $ch);
+    }
+    curl_multi_close($multi);
+    return $pages;
+}
+
 /**
  * One listen window: connect, subscribe, merge everything heard into
  * $state – through $record where given, which is how the archive is
- * written. Failures are silent by design – the previous state stays.
+ * written. $between runs once a second or so and answers whether it
+ * changed the state: EuRIS is polled there, its few seconds buffered by
+ * the socket. Answers whether a SHIP was heard – a confirmation or an
+ * error is not one, and counting it as one hid the end of aisstream for
+ * two days behind a state that looked fresh. The previous state stays
+ * where nothing was.
  */
 function mg3d_ais_listen(
     array &$state,
@@ -635,7 +1000,8 @@ function mg3d_ais_listen(
     int $listenSeconds,
     ?callable $onFlush = null,
     ?float $hardDeadline = null,
-    ?callable $record = null
+    ?callable $record = null,
+    ?callable $between = null
 ): bool {
     $bboxes = mg3d_ais_bboxes();
     if ($bboxes === null) return false;
@@ -643,7 +1009,10 @@ function mg3d_ais_listen(
     $fp = @stream_socket_client(
         'ssl://' . MG3D_AIS_HOST . ':443', $errno, $errstr, 10, STREAM_CLIENT_CONNECT, $context
     );
-    if ($fp === false) return false;
+    if ($fp === false) {
+        error_log('ais.php: ' . MG3D_AIS_HOST . ' cannot be reached: ' . $errstr);
+        return false;
+    }
 
     $wsKey = base64_encode(random_bytes(16));
     fwrite($fp,
@@ -666,6 +1035,7 @@ function mg3d_ais_listen(
     $headerEnd = strpos($buffer, "\r\n\r\n");
     if ($headerEnd === false || !preg_match('#^HTTP/1\.[01] 101#', $buffer)) {
         fclose($fp);
+        error_log('ais.php: ' . MG3D_AIS_HOST . ' refused the stream: ' . strtok($buffer, "\r\n"));
         return false;
     }
     // Bytes past the header block are already frames – keep them.
@@ -690,7 +1060,9 @@ function mg3d_ais_listen(
                     if ($frame['fin']) {
                         $message = json_decode($fragment, true);
                         $fragment = '';
-                        if (is_array($message)) {
+                        if (isset($message['error'])) {
+                            error_log('ais.php: the stream says: ' . json_encode($message['error']));
+                        } elseif (is_int($message['MetaData']['MMSI'] ?? null)) {
                             if ($record !== null) {
                                 $record($state, $message, mg3d_now_ms());
                             } else {
@@ -710,6 +1082,7 @@ function mg3d_ais_listen(
             if ($closed) break;
         }
         if ($closed) break;
+        if ($between !== null && $between($state)) $heard = true;
         if ($onFlush !== null && $heard && microtime(true) >= $nextFlush) {
             $onFlush($state);
             $nextFlush = microtime(true) + MG3D_AIS_FLUSH_SECONDS;
@@ -734,17 +1107,12 @@ function mg3d_now_ms(): int
     return (int) round(microtime(true) * 1000);
 }
 
-function mg3d_ais_key(): string
+/** A secret from the environment, else from the file the deploy writes next to this script; '' without either. */
+function mg3d_ais_secret(string $variable, string $file): string
 {
-    $env = getenv('AISSTREAM_KEY');
+    $env = getenv($variable);
     if (is_string($env) && $env !== '') return trim($env);
-    foreach ([__DIR__ . '/ais-key.txt', __DIR__ . '/../../aisstream.io-api-key.txt'] as $file) {
-        if (is_readable($file)) {
-            $key = trim((string) file_get_contents($file));
-            if ($key !== '') return $key;
-        }
-    }
-    return '';
+    return is_readable($file) ? trim((string) file_get_contents($file)) : '';
 }
 
 /**
@@ -756,19 +1124,16 @@ function mg3d_ais_key(): string
  */
 function mg3d_ais_cron_key(): string
 {
-    $env = getenv('CRON_KEY');
-    if (is_string($env) && $env !== '') return trim($env);
-    $file = __DIR__ . '/cron-key.txt';
-    return is_readable($file) ? trim((string) file_get_contents($file)) : '';
+    return mg3d_ais_secret('CRON_KEY', __DIR__ . '/cron-key.txt');
 }
 
-/** @return array{listenedAt:int, state:array<int,array>} */
+/** @return array{listenedAt:int, state:array<int,array>, eurisAt:int, twins:array<int,array>} */
 function mg3d_ais_load(string $stateFile): array
 {
     $raw = @file_get_contents($stateFile);
     $data = is_string($raw) ? json_decode($raw, true) : null;
     if (!is_array($data) || !is_array($data['state'] ?? null)) {
-        return ['listenedAt' => 0, 'state' => []];
+        return ['listenedAt' => 0, 'state' => [], 'eurisAt' => 0, 'twins' => []];
     }
     // JSON object keys arrive as strings – vessels are keyed by int MMSI.
     $state = [];
@@ -784,13 +1149,27 @@ function mg3d_ais_load(string $stateFile): array
         if (!is_array($vessel['track'])) $vessel['track'] = [];
         $state[$mmsi] = $vessel;
     }
-    return ['listenedAt' => (int) ($data['listenedAt'] ?? 0), 'state' => $state];
+    $twins = [];
+    foreach (is_array($data['twins'] ?? null) ? $data['twins'] : [] as $id => $twin) {
+        if (is_array($twin) && count($twin) === 2) $twins[(int) $id] = [(int) $twin[0], (bool) $twin[1]];
+    }
+    return [
+        'listenedAt' => (int) ($data['listenedAt'] ?? 0),
+        'state' => $state,
+        'eurisAt' => (int) ($data['eurisAt'] ?? 0),
+        'twins' => $twins,
+    ];
 }
 
-function mg3d_ais_save(string $stateFile, array $state, int $listenedAt): void
+function mg3d_ais_save(string $stateFile, array $state, int $listenedAt, int $eurisAt, array $twins): void
 {
     $tmp = $stateFile . '.' . getmypid() . '.tmp';
-    file_put_contents($tmp, json_encode(['listenedAt' => $listenedAt, 'state' => $state]));
+    file_put_contents($tmp, json_encode([
+        'listenedAt' => $listenedAt,
+        'state' => $state,
+        'eurisAt' => $eurisAt,
+        'twins' => (object) $twins,
+    ]));
     rename($tmp, $stateFile);
 }
 
@@ -846,6 +1225,43 @@ if (PHP_SAPI === 'cli' && ($argv[1] ?? '') === '--selftest-state') {
     exit(0);
 }
 
+// --- CLI self-test: EuRIS ----------------------------------------------------
+// Takes entries of {atMs, tracks} (a round of EuRIS's answers) and {atMs,
+// message} (one of the stream's), in order, and prints the fleet and the
+// pairs after the last. scripts/test-ais-parity.mjs compares both.
+if (PHP_SAPI === 'cli' && ($argv[1] ?? '') === '--selftest-euris') {
+    $entries = json_decode((string) @file_get_contents($argv[2] ?? ''), true);
+    if (!is_array($entries) || $entries === []) {
+        fwrite(STDERR, "usage: php ais.php --selftest-euris entries.json\n");
+        exit(2);
+    }
+    $state = [];
+    $twins = [];
+    $cities = mg3d_ais_cities();
+    foreach ($entries as $entry) {
+        $nowMs = $entry['atMs'];
+        if (isset($entry['message'])) {
+            mg3d_ais_merge($state, $entry['message'], $nowMs);
+            continue;
+        }
+        mg3d_euris_take($state, $twins, $entry['tracks'], $cities, $nowMs,
+            function (array $raw) use (&$state, $nowMs): void {
+                mg3d_ais_merge($state, $raw, $nowMs);
+            },
+            function (int $id) use (&$state, $nowMs): void {
+                mg3d_ais_drop($state, $id, $nowMs);
+            });
+    }
+    $pairs = [];
+    foreach ($twins as $id => [$mmsi, $left]) $pairs[] = [$id, $mmsi, $left];
+    echo json_encode([
+        'vessels' => mg3d_ais_vessels($state, $nowMs),
+        'twins' => $pairs,
+        'urls' => array_values(array_map(fn(array $box): string => mg3d_euris_page_url($box, 100), $cities)),
+    ]), "\n";
+    exit(0);
+}
+
 // --- CLI self-test: the archive --------------------------------------------
 // Records a captured message file – entries of {atMs, message}, in order –
 // into an archive directory, as a listen window would. The parity script
@@ -860,8 +1276,19 @@ if (PHP_SAPI === 'cli' && ($argv[1] ?? '') === '--selftest-archive') {
     }
     $state = [];
     $cities = mg3d_ais_cities();
+    $twins = [];
     $entries = json_decode((string) file_get_contents($file), true);
     foreach (is_array($entries) ? $entries : [] as $entry) {
+        if (is_array($entry['tracks'] ?? null) && is_int($entry['atMs'] ?? null)) {
+            mg3d_euris_take($state, $twins, $entry['tracks'], $cities, $entry['atMs'],
+                function (array $raw) use (&$state, $entry, $cities, $dir): void {
+                    mg3d_ais_archive_record($state, $raw, $entry['atMs'], $cities, $dir);
+                },
+                function (int $id) use (&$state, $entry, $cities, $dir): void {
+                    mg3d_ais_archive_leave($state, $id, $entry['atMs'], $cities, $dir);
+                });
+            continue;
+        }
         if (!is_array($entry['message'] ?? null) || !is_int($entry['atMs'] ?? null)) continue;
         mg3d_ais_archive_record($state, $entry['message'], $entry['atMs'], $cities, $dir);
     }
@@ -924,12 +1351,8 @@ if (isset($_GET['hour'])) {
     exit;
 }
 
-$apiKey = mg3d_ais_key();
-if ($apiKey === '') {
-    http_response_code(503);
-    echo json_encode(['error' => 'No aisstream API key configured (see header comment of ais.php)']);
-    exit;
-}
+$apiKey = mg3d_ais_secret('OPENWATERS_KEY', __DIR__ . '/openwaters-key.txt');
+$eurisToken = mg3d_ais_secret('EURIS_TOKEN', __DIR__ . '/euris-token.txt');
 
 $stateFile = sys_get_temp_dir() . '/mg3d-ais-state.json';
 $lockFile = sys_get_temp_dir() . '/mg3d-ais-state.lock';
@@ -993,9 +1416,11 @@ $windowStart = mg3d_now_ms();
 // silently drop every track point that window just recorded.
 $data = mg3d_ais_load($stateFile);
 $state = $data['state'];
-$flush = function (array $flushState) use ($stateFile, $windowStart): void {
+$eurisAt = $data['eurisAt'];
+$twins = $data['twins'];
+$flush = function (array $flushState) use ($stateFile, $windowStart, &$eurisAt, &$twins): void {
     mg3d_ais_vessels($flushState, mg3d_now_ms()); // expiry prunes the copy
-    mg3d_ais_save($stateFile, $flushState, $windowStart);
+    mg3d_ais_save($stateFile, $flushState, $windowStart, $eurisAt, $twins);
 };
 // Every fix heard goes into the archive as well as into the state – one
 // writer at a time, which the lock above already guarantees.
@@ -1005,21 +1430,49 @@ $record = $archiveDir === null
     : function (array &$recordState, array $message, int $nowMs) use ($cities, $archiveDir): void {
         mg3d_ais_archive_record($recordState, $message, $nowMs, $cities, $archiveDir);
     };
-$heard = mg3d_ais_listen(
-    $state,
-    $apiKey,
-    $listenSeconds,
-    $flush,
-    $requestStart + MG3D_AIS_WALL_BUDGET_SECONDS,
-    $record
-);
+$hardDeadline = $requestStart + MG3D_AIS_WALL_BUDGET_SECONDS;
+// EuRIS, whenever its interval has passed: twice in a keeper's window.
+// The moment is taken down before the round, so that a round that fails
+// waits its turn like any other.
+$pollEuris = function (array &$pollState) use ($cities, $eurisToken, $hardDeadline, $archiveDir, $record, &$eurisAt, &$twins): bool {
+    $startedAt = mg3d_now_ms();
+    if ($startedAt - $eurisAt < MG3D_EURIS_POLL_INTERVAL_MS) return false;
+    $eurisAt = $startedAt;
+    $tracks = mg3d_euris_fetch($cities, $eurisToken, min($hardDeadline, microtime(true) + MG3D_EURIS_ROUND_MAX_SECONDS));
+    if ($tracks === null) return false;
+    $nowMs = mg3d_now_ms();
+    mg3d_euris_take($pollState, $twins, $tracks, $cities, $nowMs,
+        function (array $raw) use (&$pollState, $record, $nowMs): void {
+            if ($record !== null) $record($pollState, $raw, $nowMs);
+            else mg3d_ais_merge($pollState, $raw, $nowMs);
+        },
+        function (int $id) use (&$pollState, $archiveDir, $cities, $nowMs): void {
+            if ($archiveDir !== null) mg3d_ais_archive_leave($pollState, $id, $nowMs, $cities, $archiveDir);
+            else mg3d_ais_drop($pollState, $id, $nowMs);
+        });
+    return true;
+};
+// The first round before the stream opens: its ships are in the state for
+// the next request whatever the stream does.
+$heard = $pollEuris($state);
+if ($heard) $flush($state);
+if ($apiKey !== '') {
+    $heard = mg3d_ais_listen($state, $apiKey, $listenSeconds, $flush, $hardDeadline, $record, $pollEuris) || $heard;
+}
+// A stream that is missing or broke off leaves the keeper's window to EuRIS
+$pollUntil = min($hardDeadline, $windowStart / 1000 + $listenSeconds);
+while ($keeper && microtime(true) + 1 < $pollUntil) {
+    sleep(1);
+    if ($pollEuris($state)) {
+        $heard = true;
+        $flush($state);
+    }
+}
 if ($heard) {
-    // A window that never even reached the stream keeps the old
+    // A window that never even reached a source keeps the old
     // listenedAt – the next request retries right away instead of
     // trusting a freshness the failed window did not earn.
-    $nowMs = mg3d_now_ms();
-    mg3d_ais_vessels($state, $nowMs); // expiry prunes in place
-    mg3d_ais_save($stateFile, $state, $windowStart);
+    $flush($state);
 }
 flock($lock, LOCK_UN);
 fclose($lock);

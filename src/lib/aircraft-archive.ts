@@ -4,7 +4,7 @@
  * into the past – the harbour's archive (ais-archive.ts) for the
  * aircraft, on the same hour files (archive-hours.ts).
  *
- * What differs is the source. aisstream pushes a message per fix and the
+ * What differs is the source. The AIS stream pushes a message per fix and the
  * keeper records what it hears; adsb.fi answers a poll with every
  * aircraft in a circle, and the keeper polls ONE circle that covers every
  * city (adsbCoverQuery – adsb.fi allows one request a second for all of

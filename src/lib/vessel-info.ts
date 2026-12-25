@@ -6,7 +6,7 @@
  * picks.
  */
 
-import type { AisVessel } from '@/lib/ais-extract'
+import { isAnonymousVessel, type AisVessel } from '@/lib/ais-extract'
 import { t, type MessageKey } from '@/lib/i18n'
 
 /**
@@ -98,8 +98,13 @@ export function navStatusKey(navStatus: number | null): MessageKey | null {
   return known.includes(navStatus) ? (`navStatus.${navStatus}` as MessageKey) : null
 }
 
-/** Ship name, or the MMSI when no static report has named her yet. */
+/**
+ * Ship name, or the MMSI when no static report has named her yet – and
+ * neither for a ship EuRIS has anonymously, whose number is EuRIS's own
+ * and tells nobody anything.
+ */
 export function vesselTitle(vessel: AisVessel): string {
+  if (isAnonymousVessel(vessel.mmsi)) return t('vessel.anonymous')
   return vessel.name || String(vessel.mmsi)
 }
 

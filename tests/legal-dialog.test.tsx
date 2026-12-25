@@ -41,7 +41,8 @@ describe('the legal texts', () => {
       expect(privacy).toContain('localStorage')
       expect(privacy).toContain('Open-Meteo')
       expect(privacy).toContain('Windy')
-      expect(privacy).toContain('aisstream.io')
+      expect(privacy).toContain('openwaters.io')
+      expect(privacy).toContain('eurisportal.eu')
       expect(privacy).toContain('adsb.fi')
       expect(privacy).toContain('Cesium ion')
     }

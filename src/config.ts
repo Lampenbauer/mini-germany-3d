@@ -85,12 +85,12 @@ export const config = {
   },
 
   /**
-   * AIS vessel positions (aisstream.io, via the filtered /api/ais
+   * AIS vessel positions (Open Waters AIS and EuRIS, via the filtered /api/ais
    * endpoint – Vite middleware in dev, api/ais.php in production, both
    * answering for the city asked for with `?city=<slug>`). Real harbor
    * traffic as backdrop; the AIS twins of the boats this map already
    * runs from a timetable are excluded per city
-   * (city.ais.simulatedByMmsi). An empty URL disables the layer, and
+   * (city.ais.simulatedByMmsi, simulatedSizes). An empty URL disables the layer, and
    * so does offline mode – neither has live traffic to reach. ?ais=0 is
    * softer: it opens with the fleet switched off, and the panel's "AIS
    * ships" switch turns it back on (see handleToggleAisVessels in App.tsx).

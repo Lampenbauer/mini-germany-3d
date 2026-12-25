@@ -1,6 +1,6 @@
 import { Ship } from 'lucide-react'
 import { CardBody, CardHead, CardShell, EyebrowDot, Stat } from '@/components/card-parts'
-import type { AisVessel } from '@/lib/ais-extract'
+import { isAnonymousVessel, type AisVessel } from '@/lib/ais-extract'
 import { t } from '@/lib/i18n'
 import {
   formatDimensions,
@@ -10,6 +10,7 @@ import {
   vesselTitle,
   vesselTypeKey,
 } from '@/lib/vessel-info'
+import { cn } from '@/lib/utils'
 
 /**
  * The selected AIS ship, in the vehicle card's shell but not its clothes:
@@ -27,6 +28,8 @@ import {
  * Every field can be missing: static reports arrive only every six minutes
  * and small craft often send none at all, so a nameless ship shows her
  * MMSI and unreported fields say so instead of showing a made-up zero.
+ * A ship EuRIS has anonymously (ais-euris.ts) has neither, nor a type or
+ * a draught: her card says that she is anonymous and why, in their place.
  */
 export interface VesselCardProps {
   vessel: AisVessel
@@ -50,6 +53,7 @@ export function VesselCard({
   onToggleFollow,
   onClose,
 }: VesselCardProps) {
+  const anonymous = isAnonymousVessel(vessel.mmsi)
   const typeKey = vesselTypeKey(vessel.typeCode)
   const statusKey = navStatusKey(vessel.navStatus)
   const dimensions = formatDimensions(vessel)
@@ -97,15 +101,25 @@ export function VesselCard({
         // as a bare word twice over.
         lead={
           <>
-            <span data-testid="vessel-type">{typeKey ? t(typeKey) : t('vessel.typeUnknown')}</span>
-            {' · '}
+            {!anonymous && (
+              <>
+                <span data-testid="vessel-type">
+                  {typeKey ? t(typeKey) : t('vessel.typeUnknown')}
+                </span>
+                {' · '}
+              </>
+            )}
             <span data-testid="vessel-status">
               {statusKey ? t(statusKey) : t('vessel.statusUnknown')}
             </span>
-            {' · '}
-            <span className="whitespace-nowrap tabular-nums" data-testid="vessel-mmsi">
-              {t('vessel.mmsi')} {vessel.mmsi}
-            </span>
+            {!anonymous && (
+              <>
+                {' · '}
+                <span className="whitespace-nowrap tabular-nums" data-testid="vessel-mmsi">
+                  {t('vessel.mmsi')} {vessel.mmsi}
+                </span>
+              </>
+            )}
           </>
         }
         leadClassName="text-slate-300"
@@ -114,7 +128,7 @@ export function VesselCard({
       />
 
       <CardBody>
-        <div className="grid grid-cols-3 gap-2">
+        <div className={cn('grid gap-2', anonymous ? 'grid-cols-2' : 'grid-cols-3')}>
           <Stat
             label={t('vessel.speed')}
             value={formatSpeed(vessel.sogKn)}
@@ -127,13 +141,20 @@ export function VesselCard({
             muted={dimensions === null}
             testId="vessel-dimensions"
           />
-          <Stat
-            label={t('vessel.draught')}
-            value={draughtM === null ? t('vessel.notReported') : `${draughtM.toFixed(1)} m`}
-            muted={draughtM === null}
-            testId="vessel-draught"
-          />
+          {!anonymous && (
+            <Stat
+              label={t('vessel.draught')}
+              value={draughtM === null ? t('vessel.notReported') : `${draughtM.toFixed(1)} m`}
+              muted={draughtM === null}
+              testId="vessel-draught"
+            />
+          )}
         </div>
+        {anonymous && (
+          <p className="text-sm text-muted-foreground" data-testid="vessel-anonymous">
+            {t('vessel.anonymousWhy')}
+          </p>
+        )}
       </CardBody>
     </CardShell>
   )

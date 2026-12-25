@@ -1,13 +1,18 @@
 /**
- * Extraction and state keeping for aisstream.io messages: folds the raw
- * WebSocket JSON (PositionReport, StandardClassBPositionReport,
- * ShipStaticData, StaticDataReport) into one vessel record per MMSI –
- * latest fields for the list, plus a short position TRACK per vessel.
+ * Extraction and state keeping for the AIS messages of the harbour
+ * traffic: folds the raw WebSocket JSON (PositionReport,
+ * StandardClassBPositionReport, ShipStaticData, StaticDataReport) into
+ * one vessel record per MMSI – latest fields for the list, plus a short
+ * position TRACK per vessel. The JSON is aisstream.io's shape: that
+ * service was the source until it closed on 31 December 2026, and Open
+ * Waters AIS, which followed it, speaks it unchanged. The second source,
+ * EuRIS, is brought into the same shape by ais-euris.ts.
  *
  * The track exists because the app does not render AIS live: it plays
  * the fleet back AIS_PLAYBACK_DELAY_MS behind the wall clock and
- * interpolates BETWEEN recorded fixes (playbackSample). aisstream
- * delivers a ship under way only about every 60 s – extrapolating ahead
+ * interpolates BETWEEN recorded fixes (playbackSample). A ship under
+ * way comes about every 60 s from aisstream, every 10 to 30 s from the
+ * sources since, with gaps of minutes – extrapolating ahead
  * of the newest fix therefore stalled ships for minutes and teleported
  * them when the correction landed; with the delay, the next fix has
  * almost always arrived before the playback needs it. The track is
@@ -32,7 +37,7 @@ export type AisTrackPoint = [number, number, number, number | null, number | nul
 /**
  * How far an AIS message's own time may lie from the keeper's clock to
  * be the fix's time: behind it by the delay a message takes through
- * aisstream and the keeper's own windows, ahead of it by nothing but
+ * the stream and the keeper's own windows, ahead of it by nothing but
  * clock skew. Outside the window the receive time stands in, as it did
  * before messages carried their time at all.
  */
@@ -40,7 +45,7 @@ export const AIS_MESSAGE_TIME_BEHIND_MS = 10 * 60_000
 export const AIS_MESSAGE_TIME_AHEAD_MS = 5_000
 
 /**
- * The time aisstream stamps a message with ("2026-08-27 11:15:39.673431615
+ * The time the stream stamps a message with ("2026-08-27 11:15:39.673431615
  * +0000 UTC"), as unix ms; null for anything else. Mirror of
  * mg3d_ais_message_time in server/api/ais.php.
  */
@@ -57,9 +62,12 @@ export function aisMessageTimeMs(timeUtc: unknown): number | null {
  * window of the keeper's clock, the keeper's clock otherwise. The
  * receive time was the fix's time before, and the time a message took
  * to arrive – a second here, twenty there – became a change of speed
- * between one fix and the next.
+ * between one fix and the next. A polled source says when it measured a
+ * position (PositionAt), and that stands however long ago it was – a
+ * ship at her berth is heard every few minutes.
  */
 export function aisFixTimeMs(raw: AisRawMessage, nowMs: number): number {
+  if (typeof raw.PositionAt === 'number') return raw.PositionAt
   const stamped = aisMessageTimeMs(raw.MetaData?.time_utc)
   if (stamped === null) return nowMs
   if (stamped > nowMs + AIS_MESSAGE_TIME_AHEAD_MS) return nowMs
@@ -67,8 +75,20 @@ export function aisFixTimeMs(raw: AisRawMessage, nowMs: number): number {
   return stamped
 }
 
+/** The lowest number an MMSI can be: they have nine digits. */
+export const FIRST_MMSI = 100_000_000
+
+/**
+ * Whether a vessel goes by a number EuRIS made up instead of an MMSI:
+ * her owner does not share her name there (see ais-euris.ts).
+ */
+export function isAnonymousVessel(id: number): boolean {
+  return id < FIRST_MMSI
+}
+
 /** One tracked vessel, merged from its position and static reports. */
 export interface AisVessel {
+  /** Her MMSI – or EuRIS's number for an anonymous ship (isAnonymousVessel). */
   mmsi: number
   /** Trimmed ship name; '' until any report carried one. */
   name: string
@@ -126,7 +146,7 @@ export const AIS_STATIC_KEEP_MS = 48 * 3600_000
 
 /**
  * How far behind the wall clock the app renders the fleet. Four minutes
- * covers aisstream's ~60 s per-ship cadence plus the poll pipeline
+ * covers a ~60 s per-ship cadence plus the poll pipeline
  * (8 s state flush + 10 s client poll) several times over, so even a
  * ship that skips three reports in a row is still played back between
  * two known fixes rather than waiting at the last one. The cost is only
@@ -150,8 +170,10 @@ interface RawDimension {
   D?: number
 }
 
-/** The subset of the aisstream message the extraction reads. */
+/** The subset of a message the extraction reads. */
 export interface AisRawMessage {
+  /** Unix ms the position was measured at, from a source that says so (EuRIS). */
+  PositionAt?: number
   MessageType?: string
   MetaData?: {
     MMSI?: number
@@ -320,6 +342,23 @@ export function aisStateVessels(state: AisState, nowMs: number): AisVessel[] {
   return vessels.sort((a, b) => a.mmsi - b.mmsi)
 }
 
+/**
+ * Takes a ship out of the fleet before her fixes expire: the source
+ * hears her no more and another plays her on (takeEurisTracks). What is
+ * known of her stays, for the day she is heard again – of an anonymous
+ * one there is nothing to keep.
+ */
+export function dropVessel(state: AisState, id: number, nowMs: number): void {
+  const vessel = state.get(id)
+  if (!vessel) return
+  if (isAnonymousVessel(id)) {
+    state.delete(id)
+    return
+  }
+  vessel.positionAt = Math.min(vessel.positionAt, nowMs - AIS_EXPIRE_MS - 1)
+  vessel.track = []
+}
+
 const METERS_PER_DEGREE_LATITUDE = 111_320
 
 /** What the playback knows about a vessel at one rendered instant. */
@@ -359,11 +398,11 @@ function pointSample(vessel: AisVessel, p: AisTrackPoint): AisPlaybackSample {
 /**
  * Whether a fix is a static report's copy of a fix under way. A message
  * without a position of its own – the static data above all – carries in
- * its MetaData the last position aisstream knows, and mergeAisMessage
+ * its MetaData the last position the stream knows, and mergeAisMessage
  * records it at the message's own time with the speed and courses of the
  * fix before it, to the last decimal. For a ship at rest that is where
  * she is, and the copy keeps her listed between position reports, which
- * aisstream passes on rarely for a ship at a berth. For one under way the
+ * the stream passes on rarely for a ship at a berth. For one under way the
  * position is as old as the report it came in – the fixture's SELENE
  * reported herself 125 m on five seconds after her static data – and the
  * courses are those of the fix before: played as a fix, the copy stood
@@ -417,7 +456,7 @@ function metersBetween(a: AisTrackPoint, b: AisTrackPoint): number {
  * Whether a fix repeats the speed and courses of a fix at rest from
  * further than she drifts at a berth (BERTH_DRIFT_M, or her length): a
  * static report's copy made after she had left, its position a report
- * aisstream had of her under way, its kinematics the berth's. The
+ * the stream had of her under way, its kinematics the berth's. The
  * WINDCAT 64 stood a kilometre north of her berth in one, at 0 kn on her
  * berth heading, and was drawn sliding stern first all the way there.
  * Read at `at` as isStaticCopy reads, the position just before it.
@@ -451,7 +490,7 @@ const playedTracks = new WeakMap<readonly AisTrackPoint[], readonly AisTrackPoin
  * wake samples one twenty times a tick. A static report's copy of a fix
  * under way (isStaticCopy) that stands where the point before it stood
  * says only that she was heard, and is left out. One that stands
- * somewhere new carries a report aisstream had and this keeper never
+ * somewhere new carries a report the stream had and this keeper never
  * got: its position is real, its time is not. It is played as a point
  * on her way, at its share of the distance between the fixes either side
  * of it (never later than its own stamp, after which it cannot have been

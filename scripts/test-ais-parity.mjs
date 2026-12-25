@@ -1,25 +1,31 @@
 #!/usr/bin/env node
 /**
  * Parity test: the PHP AIS extraction (server/api/ais.php --selftest)
- * must distill the captured aisstream messages into exactly the state
+ * must distill the captured messages into exactly the state
  * src/lib/ais-extract.ts produces – same vessels, same fields, same
  * order. Runs locally and in CI (requires php in PATH). The TS side is
  * imported directly (Node strips the types since 22.18), so this always
  * tests the real implementation, never a copy of it.
  *
- * Second check: the bounding boxes PHP subscribes with (php ais.php --bbox)
+ * Second check: EuRIS's answers (php ais.php --selftest-euris) – the
+ * same fleet, the same pairs of one ship heard by both sources, the same
+ * addresses asked, over the scene in scripts/lib/euris-scene.mjs.
+ *
+ * Third check: the bounding boxes PHP subscribes with (php ais.php --bbox)
  * must be the ones the city definitions carry – from the repository's
  * src/cities folders, and from copies next to the script, the layout the
  * deploy leaves behind (dist/api/cities/<slug>/city.json).
  */
 
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { aisStateVessels, mergeAisMessage } from '../src/lib/ais-extract.ts'
+import { eurisPageUrl, takeEurisTracks } from '../src/lib/ais-euris.ts'
+import { aisStateVessels, dropVessel, mergeAisMessage } from '../src/lib/ais-extract.ts'
 import { CITIES } from '../src/cities/definitions.ts'
+import { eurisScene } from './lib/euris-scene.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const fixture = join(root, 'tests/fixtures/ais-messages.json')
@@ -69,13 +75,75 @@ for (const now of [NOW, captured]) {
   )
 }
 
-// --- Bounding boxes --------------------------------------------------------
-// One subscription for every city with AIS – aisstream allows three
-// connections per account, so one per city would not scale. PHP walks the
-// cities/ folders in alphabetical order, so the expectation does too.
+// PHP walks the cities/ folders in alphabetical order, so the expectations
+// below do too.
 const aisCities = CITIES.filter((city) => city.ais.enabled).sort((a, b) =>
   a.slug.localeCompare(b.slug),
 )
+
+// --- EuRIS -----------------------------------------------------------------
+// After every step of the scene, not only at its end: the pairs form,
+// part and leave in the middle of it.
+{
+  const scene = eurisScene()
+  const cities = aisCities.map(({ boundingBox, ais }) => ({
+    box: boundingBox,
+    simulatedSizes: ais.simulatedSizes,
+  }))
+  const urls = cities.map(({ box }) => eurisPageUrl(box, 100))
+  const state = new Map()
+  const twins = new Map()
+  const dir = mkdtempSync(join(tmpdir(), 'mg3d-euris-'))
+  const file = join(dir, 'entries.json')
+  let compared = 0
+  try {
+    for (const [i, { atMs, message, tracks }] of scene.entries()) {
+      if (message) {
+        mergeAisMessage(state, message, atMs)
+        continue
+      }
+      takeEurisTracks(
+        state,
+        twins,
+        tracks,
+        cities,
+        atMs,
+        (raw) => mergeAisMessage(state, raw, atMs),
+        (id) => dropVessel(state, id, atMs),
+      )
+      const expected = JSON.parse(
+        JSON.stringify({
+          vessels: aisStateVessels(new Map(state), atMs),
+          twins: [...twins].map(([id, { mmsi, left }]) => [id, mmsi, left]),
+          urls,
+        }),
+      )
+      writeFileSync(file, JSON.stringify(scene.slice(0, i + 1)))
+      const actual = JSON.parse(
+        execFileSync('php', [join(root, 'server/api/ais.php'), '--selftest-euris', file], {
+          encoding: 'utf8',
+          maxBuffer: 64 * 1024 * 1024,
+        }),
+      )
+      for (const key of ['urls', 'twins', 'vessels']) {
+        const at = expected[key].findIndex((v, k) => JSON.stringify(v) !== JSON.stringify(actual[key][k]))
+        if (at < 0 && expected[key].length === actual[key].length) continue
+        console.error(`❌ PHP's EuRIS side deviates from ais-euris.ts in its ${key} (entry ${i}, index ${at})!`)
+        console.error('  TS :', JSON.stringify(expected[key][at]))
+        console.error('  PHP:', JSON.stringify(actual[key][at]))
+        process.exit(1)
+      }
+      compared++
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+  console.log(`✅ PHP takes EuRIS's answers as ais-euris.ts does: ${compared} rounds, ${state.size} ships at the end`)
+}
+
+// --- Bounding boxes --------------------------------------------------------
+// One subscription for every city with AIS – a token has two streams, so
+// one per city would not scale.
 const expectedBbox = JSON.stringify(
   aisCities.map(({ boundingBox: { west, south, east, north } }) => [
     [south, west],

@@ -37,6 +37,7 @@ import {
   ColorGeometryInstanceAttribute,
   ConstantPositionProperty,
   ConstantProperty,
+  Credit,
   DistanceDisplayCondition,
   GeometryInstance,
   HeadingPitchRoll,
@@ -52,7 +53,14 @@ import {
   type Entity,
   type Viewer,
 } from 'cesium'
-import { AIS_EXPIRE_MS, AIS_PLAYBACK_DELAY_MS, AIS_UNDER_WAY_SOG_KN, playbackSample, type AisVessel } from '@/lib/ais-extract'
+import {
+  AIS_EXPIRE_MS,
+  AIS_PLAYBACK_DELAY_MS,
+  AIS_UNDER_WAY_SOG_KN,
+  isAnonymousVessel,
+  playbackSample,
+  type AisVessel,
+} from '@/lib/ais-extract'
 import {
   VESSEL_SIDELIGHT_ARC_DEG,
   portLightSeen,
@@ -643,6 +651,15 @@ const WINDOW_GLOW_COLOR = 'vec3(1.0, 0.83, 0.52)'
 const WINDOW_GLOW_LUMINANCE_CUTOFF = '0.075'
 const WINDOW_GLOW_MAX = 0.85
 
+/**
+ * What a ship's plate says: her name, her MMSI until a static report has
+ * named her – and nothing for a ship EuRIS has anonymously, which wears
+ * no plate: the number she goes by is EuRIS's own (ais-euris.ts).
+ */
+function plateText(vessel: AisVessel): string {
+  return isAnonymousVessel(vessel.mmsi) ? '' : vessel.name || String(vessel.mmsi)
+}
+
 export class VesselLayer {
   private vessels = new Map<number, VesselRecord>()
   /** Ticks synced – the neighbours' floors (neighbourFloor) are built once per tick. */
@@ -658,6 +675,8 @@ export class VesselLayer {
    * that is merely hidden is still updated, a hidden parent skips it.
    */
   readonly root = new PrimitiveCollection({ destroyPrimitives: true })
+  /** The sources' citation, while a ship is on the map (applyCredit). */
+  private credit: Credit | null = null
   private visible = true
   private labelsVisible = true
   /** "Zoom to line" keeps the names off until this instant (startLineFocus). */
@@ -960,7 +979,7 @@ export class VesselLayer {
        * write straight over each other whatever the plate's opacity. The
        * loop only collects the candidates.
        */
-      let nameShown = this.visible && this.labelsVisible && !namesAside
+      let nameShown = this.visible && this.labelsVisible && !namesAside && record.labelText !== ''
       if (nameShown && distance < NAME_VISIBLE_RANGE && windowPosition) {
         const window = windowPosition(record.displayPosition)
         if (window) {
@@ -1156,7 +1175,7 @@ export class VesselLayer {
         })
       }
 
-      const text = vessel.name || String(vessel.mmsi)
+      const text = plateText(vessel)
       if (text !== record.labelText && record.labelEntity.label) {
         record.labelText = text
         record.labelEntity.label.text = new ConstantProperty(text)
@@ -1187,6 +1206,7 @@ export class VesselLayer {
     smoke?.commit()
     wake?.commit()
     lights.commit()
+    this.applyCredit()
     return {
       anyMovingVesselInView,
       nearestHullMeters,
@@ -1341,7 +1361,8 @@ export class VesselLayer {
         if (record.primitive) record.primitive.show = false
         if (record.model) record.model.show = false
       }
-      record.labelEntity.show = visible && this.labelsVisible && !this.namesAside()
+      record.labelEntity.show =
+        visible && this.labelsVisible && !this.namesAside() && record.labelText !== ''
     }
     // The plumes and the wakes go with the hulls; the next sync puts them back
     if (!visible) {
@@ -1461,7 +1482,8 @@ export class VesselLayer {
     if (visible === this.labelsVisible) return
     this.labelsVisible = visible
     for (const record of this.vessels.values()) {
-      record.labelEntity.show = this.visible && visible && !this.namesAside()
+      record.labelEntity.show =
+        this.visible && visible && !this.namesAside() && record.labelText !== ''
     }
     this.host.requestRender()
   }
@@ -1537,11 +1559,11 @@ export class VesselLayer {
     this.root.add(primitive)
 
     const labelPosition = new ConstantPositionProperty(position)
-    const labelText = vessel.name || String(vessel.mmsi)
+    const labelText = plateText(vessel)
     const labelEntity = this.viewer.entities.add({
       id: `vessel:${vessel.mmsi}`,
       position: labelPosition,
-      show: this.visible && this.labelsVisible && !this.namesAside(),
+      show: this.visible && this.labelsVisible && !this.namesAside() && labelText !== '',
       label: {
         text: labelText,
         font: 'bold 10px "Inter Variable", system-ui, sans-serif',
@@ -1593,6 +1615,29 @@ export class VesselLayer {
     }
     void this.attachModel(record, vessel.mmsi)
     return record
+  }
+
+  /**
+   * What the two sources ask to be cited with – a link home for Open
+   * Waters, EuRIS's sentence word for word – kept while any ship is on
+   * the map, in the credits dialog (see AircraftLayer.applyCredit).
+   */
+  private applyCredit(): void {
+    const display = this.viewer.creditDisplay
+    if (!display) return
+    const wanted = this.vessels.size > 0
+    if (wanted && !this.credit) {
+      this.credit = new Credit(
+        'Ships: <a href="https://openwaters.io/ais/" target="_blank" rel="noopener">Open Waters AIS</a>; ' +
+          'API/Service Tracks incorporated from ' +
+          '<a href="https://www.eurisportal.eu" target="_blank" rel="noopener">EuRIS (eurisportal.eu)</a>',
+        false,
+      )
+      display.addStaticCredit(this.credit)
+    } else if (!wanted && this.credit) {
+      display.removeStaticCredit(this.credit)
+      this.credit = null
+    }
   }
 
   /**

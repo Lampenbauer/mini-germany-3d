@@ -2830,7 +2830,7 @@ export default function App() {
         realtimeClient.start(120_000)
       }
 
-      // AIS harbor traffic (aisstream.io via /api/ais, this city's box):
+      // AIS harbor traffic (Open Waters AIS and EuRIS via /api/ais, this city's box):
       // real vessels as a backdrop, played back 4 minutes behind the wall
       // clock (see ais-extract.ts). The poller is built wherever AIS is
       // reachable at all, and started only if the fleet opens switched on

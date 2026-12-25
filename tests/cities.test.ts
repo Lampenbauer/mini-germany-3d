@@ -99,6 +99,7 @@ describe('cityFromJson', () => {
     expect(city.webcams.exclude).toEqual([])
     expect(city.ais.enabled).toBe(true)
     expect(city.ais.simulatedByMmsi).toEqual({})
+    expect(city.ais.simulatedSizes).toEqual([])
   })
 
   it('names the field that is wrong', () => {
@@ -113,6 +114,7 @@ describe('cityFromJson', () => {
     expect(() =>
       cityFromJson({ ...minimal, ais: { simulatedByMmsi: { '12': 'FG' } } }),
     ).toThrow(/simulatedByMmsi/)
+    expect(() => cityFromJson({ ...minimal, ais: { simulatedSizes: [[30]] } })).toThrow(/simulatedSizes/)
   })
 })
 

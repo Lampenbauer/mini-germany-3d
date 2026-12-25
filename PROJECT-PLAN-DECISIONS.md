@@ -2613,6 +2613,81 @@ no poll runs (offline, the tests); `basemap()`/`setBasemap()` and
 
 ## AIS (live harbour traffic)
 
+**Two sources, because no free one hears every city.** aisstream.io, the
+one source until then, stopped sending between 0 and 12 UTC on 23 December
+2026 and closes on the 31st; the outage stood behind a state that looked
+fresh for two days, because the keeper counted any frame as "heard" – it
+counts ships now, and logs what the stream says of errors. In its place:
+
+- **Open Waters AIS** (`wss://ais.openwaters.io/v0/stream`), aisstream's
+  own protocol, with names and types, free for non-commercial use, two
+  streams a token. What its volunteers hear is Rostock (75 ships on
+  Christmas Day), Berlin (62) and part of Hamburg (45), hardly anything
+  elsewhere. Until the end of 2026 it passes on aggregates as well –
+  Hamburg had 415 named ships through it on 25 December – and those go on
+  1 January 2027, aisstream because it closes, AISHub because it forbids
+  passing on. **Measure again then**; Rostock hangs on a single station
+  that began on 24 December.
+- **EuRIS** (`/api/v3/tracks/bounding-box` on eurisportal.eu), the
+  European waterway administrations' portal, polled every 25 s: Hamburg
+  382, Cologne 180, Bremen 115, Kiel 108, Frankfurt 102, Wilhelmshaven 89,
+  Lübeck 52, nothing in Rostock and Berlin. Free with the citation word
+  for word ("API/Service Tracks incorporated from EuRIS (eurisportal.eu)",
+  VesselLayer's credit). It answers without a token; its documentation
+  wants one for lasting use (`EURIS_TOKEN`, a year at most), and 100
+  requests a minute is the limit for an address, which the hosting shares.
+
+Weighed and left: *Pelyr* covers every city with names, but its licence
+forbids "an interface that returns position reports to third parties",
+which `/api/ais` and the archive are, and its data looks like AISHub's –
+ask first, measure after 1 January. *AISHub* wants a station of one's own
+and forbids passing on. *AISWire* has Charleston, *VesselAPI* 150 requests
+a month.
+
+**What EuRIS taught** ([ais-euris.ts](src/lib/ais-euris.ts), its PHP twin
+in `ais.php`; both sources become the stream's messages, so the state, the
+archive and the playback know one kind of fix, `PositionAt` carrying a
+polled one's own time):
+
+- *Its answer is smaller than the box asked for.* Asked for the city's box
+  it left out 40 of Cologne's 180 ships and 37 of Frankfurt's 102; a part
+  of Hamburg's box answered with one ship where 279 lay. So it is asked
+  0.2° wider and cut to the box here. Cutting a box into tiles to avoid
+  the paging fails for the same reason.
+- *Its pages are not stable.* The order changes between two requests, so
+  from the third page on a round misses one ship in twenty, another one
+  each time; overlapping the pages did not help. The playback delay
+  carries a ship over the round she missed.
+- *Its speeds are knots*, though the documentation says km/h: 0.515 m/s a
+  unit over 482 pairs of fixes.
+- *Nineteen pages one after the other take eleven seconds*, four at a time
+  three (`MG3D_EURIS_CONNECTIONS`); at eleven the last city was cut off.
+- *Most of its ships are anonymous*: a `trackId` of six digits where an
+  MMSI has nine (`isAnonymousVessel`), no name, no type, no heading. They
+  wear no plate – EuRIS's number tells nobody anything – and the card says
+  "Anonymous ship" and why. Nothing here works out who one is, and nothing
+  should: a name the stream gives is never carried over to her track.
+  Without a heading more of the berthed ones lie north than before (some
+  half of them, against a fifth): the shoreline step below would cure it.
+
+**A ship both sources have is shown once, by her name** (`takeEurisTracks`):
+an anonymous track within 60 m of a named ship at a moment both were heard,
+the lengths agreeing where both are known, the nearest pairs first and one
+to one. The pair holds while the two stay together; when the stream loses
+her under way for 150 s the anonymous track plays on, and whichever of the
+two went quiet leaves once the playback has reached her last fix – with a
+line of its own in the archive (`{"mmsi":…,"goneAt":…}`), or the replay
+would show both. At the turn of the hour that line has to open the hour's
+file, which the parity test found. So for some four minutes after the
+stream first names a ship both are in the list, on purpose. Seen over five
+cities on 25 December: of 752 named ships five had a freshly heard
+anonymous one beside them, each named for the first time that minute.
+
+**A timetabled ferry's anonymous twin is known by her size**
+(`ais.simulatedSizes` in `city.json`: Hamburg's HADAG boats, Kiel's F1 and
+F2), her MMSI being withheld. The price is the odd other boat of exactly
+that length and beam in the same city's box.
+
 **Operationally critical:** the production cron must call
 `/api/ais?listen=45&key=…` every minute (the key: see "Keys, never in the
 repo" below). The bare URL gives 12 s windows, which
@@ -2625,22 +2700,22 @@ measured duty cycle 27 %). Healthy looks like: window starts alternating
 ages of fast movers against the `listenedAt` age in the response, and verify the
 keeper's window is actually *running*, not merely configured.
 
-**Hard ceiling of the source:** aisstream does not pass AIS on-air rates
-through — measured 0.5 position messages/s total on a permanently open socket,
-and a ship under way on a 30 s grid, mostly every 60 s. ~450 m between fixes at
+**A ship under way has a fix every 24 to 29 s** on the median from EuRIS
+(aisstream gave a 30 s grid, mostly every 60 s): 200 m between fixes at
 15 kn is physics, not a bug. Never chase it with more polling.
 
-**Keys, never in the repo:** dev takes `AISSTREAM_KEY` / `WINDY_KEY` from
-`.env`; production reads `aisstream.io-api-key.txt` and `windy-api-key.txt`
-from the folder above the docroot – two levels up from the scripts in
-`api/`, which is how they look for it (see the header comments in
-[server/api/ais.php](server/api/ais.php) and
-[server/api/webcams.php](server/api/webcams.php); the README's Deployment
-section draws the layout). For Windy that file is the fallback: the deploy
-and the restore job write the `WINDY_KEY` repository secret into
-`api/webcams-key.txt` right before the rsync – never into the build
-artifact, which anyone who can read the repository can download. Its
-binding to the site's domain at Windy does not make it harmless: Windy
+**Keys, never in the repo:** dev takes `OPENWATERS_KEY`, `EURIS_TOKEN`
+(optional) and `WINDY_KEY` from `.env`; production reads files next to the
+scripts in `api/`, which the deploy and the restore job write from the
+repository secrets of the same names – `openwaters-key.txt`,
+`euris-token.txt`, `webcams-key.txt`; a new one has to go into the
+`FilesMatch` of [public/.htaccess](public/.htaccess) as well, or the web
+serves it. For Windy, `windy-api-key.txt` in the folder above the docroot
+is the fallback (see the header comment in
+[server/api/webcams.php](server/api/webcams.php)). `PELYR_KEY` is a
+repository secret nothing reads yet. The files are written right before
+the rsync – never into the build artifact, which anyone who can read the
+repository can download. The Windy key's binding to the site's domain does not make it harmless: Windy
 checks the Referer alone, and a request without one passes. The keeper
 crons carry a key of their own, the `CRON_KEY` secret, written into
 `api/cron-key.txt` the same way: with it in place, a `?listen=` or
@@ -2651,9 +2726,12 @@ are never `VITE_`-prefixed.
 
 Which real vessels the map already runs from a timetable — so their AIS twins
 are left out of the backdrop — lives per city in `city.json` under
-`ais.simulatedByMmsi` (Rostock FG/FW, Kiel F1/F2, Hamburg 18× HADAG).
+`ais.simulatedByMmsi` (Rostock FG/FW, Kiel F1/F2, Hamburg 18× HADAG), and
+under `ais.simulatedSizes` for the source that withholds the MMSI (above).
 
-**A ship is shareable (`#vessel=<mmsi>`) but not reproducible.** The MMSI is as stable an id as a trip id, yet whether she is
+**A ship is shareable (`#vessel=<mmsi>`) but not reproducible.** The MMSI is as stable an id as a trip id
+(an anonymous ship's track number held for the ten minutes it was watched;
+how much longer is not known), yet whether she is
 still in the harbour is the harbour's business, so the restore is the
 vehicle's mechanism with a longer fuse — `SHARED_VESSEL_TIMEOUT_MS` is 90 s
 against the vehicle's 20 s, because a trip is in the very first snapshot the
