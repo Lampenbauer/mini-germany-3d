@@ -191,7 +191,8 @@ describe('VesselLayer', () => {
     expect(creditDisplay.addStaticCredit).toHaveBeenCalledTimes(1)
     const html = creditDisplay.addStaticCredit.mock.lastCall?.[0].html ?? ''
     expect(html).toContain('Open Waters AIS')
-    expect(html.replace(/<[^>]*>/g, '')).toContain('API/Service Tracks incorporated from EuRIS (eurisportal.eu)')
+    // EuRIS's sentence word for word, its name the link
+    expect(html).toMatch(/API\/Service Tracks incorporated from <a [^>]*>EuRIS \(eurisportal\.eu\)<\/a>$/)
     layer.sync([], NOW + 200)
     expect(creditDisplay.removeStaticCredit).toHaveBeenCalledTimes(1)
   })
