@@ -1,7 +1,7 @@
 {
   "meta": {
     "source": "gtfs",
-    "serviceCount": 104,
+    "serviceCount": 102,
     "attribution": "Timetable data from GTFS (gtfs.de / DELFI or VVW). Observe the source’s terms of use.",
     "note": "Feed without direction_id – directions assigned via terminal stop coordinates/headsigns. Skipped 67 trips without a clear direction.",
     "idle": {
@@ -36820,8 +36820,8 @@
       "0": {
         "departures": [
           60,
-          1920,
-          5520,
+          1860,
+          5460,
           15420,
           16380,
           16620,
@@ -36874,15 +36874,15 @@
           72780,
           75660,
           77460,
-          79260,
-          81060,
-          82860,
-          84660
+          79320,
+          81120,
+          82920,
+          84720
         ],
         "tripIds": [
           "rq9",
-          "vd1h",
-          "12mql",
+          "lnes",
+          "178g9",
           "h1sm",
           "ta4w",
           "8a5n",
@@ -36935,10 +36935,10 @@
           "8ik2",
           "wbju",
           "bhrz",
-          "14jbz",
-          "gxzz",
-          "7c1b",
-          "8jzo"
+          "jidt",
+          "j7qo",
+          "aye4",
+          "phgc"
         ],
         "spans": [
           [
@@ -37158,7 +37158,7 @@
           71160,
           72360,
           73560,
-          74820,
+          74760,
           75960,
           77760,
           79560,
@@ -37219,7 +37219,7 @@
           "13bxq",
           "53cl",
           "18arp",
-          "e66z",
+          "2xqz",
           "ne6v",
           "jkkq",
           "w92d",
@@ -37471,11 +37471,11 @@
         ],
         "tripIds": [
           "ppah",
-          "2yju",
+          "6rky",
           "9gef",
           "8ykb",
           "n4v8",
-          "r8fk",
+          "13zm0",
           "cx6u",
           "wrs4",
           "4oso",
